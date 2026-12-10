@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 4 approved with D5 to D7.
+- Stage 4: threat model and architecture written; altered certificate fingerprints shown to be rejected.
 - Stage 3 approved with webrtc-rs; first commit of the project files.
 - Stage 3 experiments in `poc/`: browser and desktop senders to Chrome up to 10 GiB, flow limit and resume tested; real-folder save and forced-close tests done.
 - Stage 2 approved; connected the GitHub repository; Rust installed; Stage 3 started.

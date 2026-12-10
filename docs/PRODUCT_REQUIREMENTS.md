@@ -50,7 +50,7 @@ The file list appears only after the devices connect (step 5), because the signa
 - **FR-04** Create a unique, unguessable, short-lived invitation link; copy it in one action.
 - **FR-05** Sender can see whether an invitation is active and revoke it.
 - **FR-06** An expired or revoked invitation gives no access and says why. Expiry does not cut off a transfer already accepted.
-- **FR-07** Sender approves a connecting recipient, if the security design requires it (decided in Stage 4).
+- **FR-07** Sender approves a connecting recipient before any file details are sent; on by default, switchable per invitation (D5).
 
 ### Receiving
 - **FR-10** Receive with no install, extension or account.
@@ -109,7 +109,7 @@ Numbers marked * are proposed targets, to be confirmed by measurement in Stage 3
 
 | Environment | Intent |
 |---|---|
-| Windows 11 app | Supported sender. Windows 10: decide in Stage 2 |
+| Windows 11 app | Supported sender. Windows 10 is not promised or tested (D7) |
 | Chrome and Edge, desktop, current versions | Supported receiver, including large files |
 | Firefox, Safari | Website works; large-file receiving not promised. Evaluate and state honestly |
 | Mobile browsers | Website works fully; receiving only within what the device and browser can do (to be verified) |
@@ -182,5 +182,8 @@ The MVP succeeds when AC-01 to AC-14 pass. No usage analytics are planned, so su
 | D2 | Browser sending in the MVP? | Yes, basic version, with no resume-after-reload promise |
 | D3 | Invitation lifetime | 24 hours to be opened, revocable |
 | D4 | Recipients per invitation | One |
+| D5 | Sender approval of the recipient (Stage 4) | On by default, with a compared code; switchable per invitation |
+| D6 | Unfinished accepted transfer | Lapses after 7 days without activity |
+| D7 | Windows 10 | Not promised or tested |
 
 **Roadmap overlap:** the brief builds browser-to-browser transfer in Stage 10 and lists browser sending again in Stage 13. Proposal: Stage 10 delivers the basic version, Stage 13 improves it.

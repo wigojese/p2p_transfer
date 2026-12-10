@@ -82,7 +82,7 @@ Changing this after Stage 11 would be expensive, so the engine goes behind one i
 Open [V]: whether Chrome's local-network permission prompt applies to WebRTC (secondary sources say not yet).
 
 ## Stage 3 follow-up
-Checked (same machine only): both engines interoperate with Chrome; memory at 1 and 10 GiB (webrtc-rs); minimised WebView2 for about 80 s; Rust and browser BLAKE3 match. Real folder (1 GiB): `close()` took 13 s; a forced close leaves a 0-byte target and a `.crswap` file. Still open: larger real-folder saves, refused names, overwriting, certificate mismatch rejection, high latency, two computers, local-network prompt. See `poc/README.md`.
+Checked (same machine only): both engines interoperate with Chrome; memory at 1 and 10 GiB (webrtc-rs); minimised WebView2 for about 80 s; Rust and browser BLAKE3 match. Altered fingerprints are rejected (Stage 4). Real folder (1 GiB): `close()` took 13 s; a forced close leaves a 0-byte target and a `.crswap` file. Still open: larger real-folder saves, refused names, overwriting, high latency, two computers, local-network prompt. See `poc/README.md`.
 
 ## 5. Sources
 

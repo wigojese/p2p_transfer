@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 3 (proofs of concept) approved. Next: Stage 4 (threat model and architecture), start when the user says.
+**Current stage:** 4 (threat model and architecture) approved. Next: Stage 5 (UX structure), start when the user says.
 
 | Stage | Status |
 |---|---|
@@ -10,12 +10,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 1 Requirements | Approved |
 | 2 Research | Approved |
 | 3 Proofs of concept | Approved |
+| 4 Threat model and architecture | Approved |
 | 5 Visual direction | D approved early, at the user's request |
 | All others | Not started |
 
 **Implementation:** no product code. Design prototype, and throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** ask whether to start Stage 4. It must test that webrtc-rs rejects a certificate not matching the fingerprint.
+**Next action:** ask whether to start Stage 5 (screens and flows; visual direction D is already approved).
 
 **Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 

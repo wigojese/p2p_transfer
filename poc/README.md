@@ -30,11 +30,13 @@ Memory is private bytes summed over all processes of each side, sampled about on
 - **Forced browser close at about 50%:** the folder held `passage-test-1000MiB.bin` at **0 bytes** and `passage-test-1000MiB.bin.crswap` at 533 MB, roughly everything received. Nothing cleaned them up while we looked.
 - **Open idea, untested:** the page might read the `.crswap` file back through the folder permission and resume from it, at the cost of a local copy. It relies on undocumented behaviour; Chrome may not allow or keep it.
 
+## Certificate fingerprint (added in Stage 4)
+`--tamper answer`, `--tamper offer` and `--tamper remove` each ended with the connection `failed`, no channel opened and 0 bytes. Untouched runs before and after passed. Native sender and headless Chrome only.
+
 ## Speed
 7 to 18 MB/s is **slow for one machine**, and the cause is unknown. Chrome's data channel used about three CPU cores on this 2017 processor. A bare in-page test (both ends in one page, so they compete) gave 6 to 8 MB/s in Chrome and Edge. Receiving 1 GiB from the native sender without writing gave 15.3 MB/s against 14.3 with writing, so the disk is not the limit there. In the browser-to-browser run, time spent waiting on writes was far higher (88 s against 21 s), probably contention in the busy page; moving work into workers is worth testing. At 12 MB/s, 300 GB would take about 7 hours. Measure between two computers before judging.
 
 ## Not tested
-- That webrtc-rs **rejects a certificate not matching the fingerprint**. Link authentication depends on it (Stage 4).
 - Visible Chrome beyond the one 1 GiB folder save; the table's runs were headless.
 - WebView2 above 1 GiB.
 - In a real folder: sizes above 1 GiB, an SSD, refused file names, overwriting, other locations (Downloads, drive root).

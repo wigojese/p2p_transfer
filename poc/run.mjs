@@ -25,7 +25,20 @@ const PORT = 8787;
 
 const peers = {}; // role -> deliver function
 const queued = { sender: [], receiver: [] };
+// Security test: alter the certificate fingerprint in transit.
+//   --tamper answer (the sender must refuse) | offer (the browser must refuse) | remove
+const tampered = [];
+function tamper(to, msg) {
+  const target = args.tamper === 'offer' ? 'offer' : 'answer';
+  if (!args.tamper || msg.type !== target) return msg;
+  const sdp = args.tamper === 'remove'
+    ? msg.sdp.replace(/a=fingerprint:[^\r\n]*\r\n/g, '')
+    : msg.sdp.replace(/(a=fingerprint:sha-256 )([0-9A-Fa-f])/g, (_, head, c) => head + (c === '0' ? '1' : '0'));
+  tampered.push(sdp !== msg.sdp);
+  return { ...msg, sdp };
+}
 function deliver(to, msg) {
+  msg = tamper(to, msg);
   if (process.env.POC_DEBUG) console.error(`-> ${to}: ${msg.type} ${msg.session ?? ""} ${msg.candidate ? JSON.stringify(msg.candidate) : ""}`);
   if (peers[to]) peers[to](msg);
   else queued[to].push(msg);
@@ -36,6 +49,8 @@ function register(role, fn) {
 }
 
 let done, progress = { received: 0 }, killed = false;
+const states = new Set(); // connection states the receiver reported
+let opened = false;
 const result = new Promise((resolve) => (done = resolve));
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 
@@ -111,6 +126,8 @@ const killTree = (child) => {
 let senderProcess;
 function onProgress(p) {
   progress = p;
+  if (p.state) states.add(p.state);
+  opened ||= Boolean(p.opened);
   // Imitate a browser crash partway, to see what is left in the folder.
   const crashAt = Number(args['crash-receiver-at'] || 0);
   if (crashAt && p.received >= crashAt * size * 1024 * 1024) {
@@ -165,7 +182,8 @@ if (args.bench) {
 const timeout = setTimeout(() => done({ error: 'timed out', progress }), Number(args.timeout || 900) * 1000);
 const out = await result;
 clearTimeout(timeout);
-const report = { run: process.argv.slice(2).join(' '), at: new Date().toISOString(), ...out, memoryMiB: peak };
+const report = { run: process.argv.slice(2).join(' '), at: new Date().toISOString(), ...out, memoryMiB: peak,
+  ...(args.tamper && { tamperedMessages: tampered.filter(Boolean).length, channelOpened: opened, receiverStates: [...states] }) };
 console.log(JSON.stringify(report, null, 2));
 await appendFile(path.join(here, 'results.jsonl'), JSON.stringify(report) + '\n');
 

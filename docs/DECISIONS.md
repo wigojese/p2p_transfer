@@ -26,3 +26,10 @@ Approved with Stage 2: resume is per finished file. An unfinished file restarts 
 
 ## 2026-12-11: Desktop WebRTC engine (approved with Stage 3)
 webrtc-rs behind one interface, WebView2 as fallback. Evidence and risks: `poc/README.md`.
+
+## 2026-12-11: Stage 4 (approved, including D5 to D7)
+- Design: `ARCHITECTURE.md` and `SECURITY_THREAT_MODEL.md`.
+- D5: the sender approves the recipient before any file details are sent, with a compared 6-digit code; on by default, switchable per invitation.
+- D6: an accepted transfer lapses after 7 days without activity.
+- D7: Windows 11 supported; Windows 10 not promised or tested.
+- Receiver worker layout (and any minimum browser version) is settled in Stage 10.

@@ -173,7 +173,7 @@ async function start(dir) {
   setInterval(() => {
     if (finished) return;
     if (connected && performance.now() - lastData > STALL_MS && received < size) drop('no data for 5 s');
-    post(`/progress?room=${room}`, { received, written });
+    post(`/progress?room=${room}`, { received, written, state: pc?.connectionState, opened: Boolean(startedAt) });
     const el = document.getElementById('progress');
     if (el) el.textContent = `${(received / MiB).toFixed(0)} of ${size / MiB} MiB received`;
   }, 500);

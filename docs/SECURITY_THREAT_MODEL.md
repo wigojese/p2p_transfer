@@ -1,0 +1,157 @@
+# Security threat model
+
+Stage 4, 2026-12-11. Status: **approved**. This is a design; no product code exists. The components and flows it refers to are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+Status words: **Tested** (shown in a Stage 3 or 4 experiment), **Designed** (specified, not built), **Open** (needs a check), **Accepted** (a risk we keep and disclose).
+
+## 1. Goals and non-goals
+
+Protect: file contents, names and sizes; the recipient's disk; the sender's other files; the invitation.
+
+We do **not** claim: anonymity (peers see each other's IP address); protection on a computer that is already compromised; protection from a website that serves altered code to a browser user; that a received file is safe to open.
+
+## 2. Trust boundaries
+
+| Party | Trusted for | Not trusted for |
+|---|---|---|
+| Sender's computer and app | The files it offers | Writing anywhere on the recipient's disk |
+| Recipient's computer and browser | Saving what it accepts | Choosing which sender files are read |
+| Website host | **Serving honest code** to browser users | Anything else |
+| Signaling server | Passing messages on, availability | Reading, altering or creating them |
+| STUN server | Telling a device its public address | Anything else |
+| Network | Nothing | |
+| App used to share the link (chat, email) | **Not disclosing the link** | |
+
+## 3. Peer authentication
+
+The invitation link is `https://<site>/r#1.<roomId>.<secret>`. Everything that matters is after `#`, which browsers do not put in requests to web servers.
+
+- `secret`: 16 random bytes (128 bits).
+- `ownerToken`: 32 random bytes, known to the sender only. `roomId` = first 16 bytes of SHA-256(`ownerToken`).
+
+Two links in one chain, both required:
+
+1. **The secret authenticates the connection details.** Every signaling message, including each side's DTLS certificate fingerprint, is sealed with a key derived from the secret. A server or network attacker without the secret cannot swap a fingerprint. **Designed.**
+2. **The transport enforces the fingerprint.** DTLS only completes with the certificate named in the message. **Tested** for webrtc-rs 0.21.3 with Chrome 158: altering the answer or the offer ended in `failed`; a removed fingerprint was refused by the library when reading the description (`ErrSessionDescriptionNoFingerprint`). In all three no channel opened and no bytes moved; untouched runs before and after passed.
+
+webrtc-rs turns ordinary certificate verification off and relies on its fingerprint check alone. **Rule:** product code must never call `with_disable_certificate_fingerprint_verification`; a tampered-fingerprint test stays in the test suite. A refused description must end that session only, never the app (the test program exited).
+
+## 4. Cryptographic protocol
+
+Standard primitives only: HKDF-SHA-256, AES-256-GCM, HMAC-SHA-256 (WebCrypto in browsers; `ring` in Rust, already a dependency of webrtc-rs). File data is protected by WebRTC's DTLS. The way they are combined here is ours and **should have an outside review before public release**.
+
+- Two keys from the secret, one per direction: HKDF(ikm = secret, salt = roomId, info = `passage/1 s2r` or `passage/1 r2s`).
+- Sealed message: version byte, 12 random bytes, AES-GCM ciphertext. Additional data: version, roomId, direction.
+- Signaling, fresh for every connection and reconnection:
+  1. Recipient: `hello` {supported versions, recipient nonce}
+  2. Sender: `offer` {chosen version, both nonces}, then `answer` and `candidate` messages carrying the sender nonce
+- Messages with an unknown nonce are dropped. A replayed `hello` yields an offer nobody can complete; unfinished connections are limited.
+
+**Inside the open channel, before anything about the files.** "Fingerprints" means both DTLS certificate fingerprints of this connection.
+
+- **Returning recipient:** each side proves it holds the recipient key with HMAC over its role, both fingerprints and fresh random values. A new connection replaces a healthy one only after this succeeds.
+- **New recipient, when approval is on:** commit, then reveal.
+  1. Sender sends SHA-256 of a random value `s`.
+  2. Recipient sends a random value `r`.
+  3. Sender reveals `s`; the recipient checks it against step 1.
+  4. Both show 6 digits taken from SHA-256 of a label, both fingerprints, `s` and `r`.
+
+Because neither side can choose its value after seeing the other's, someone in the middle has about a one in a million chance of making the codes match. **This only works if the two people actually compare the codes** by voice or another channel.
+
+Alternatives not chosen: signing only the descriptions with HMAC (same effort, leaves addresses readable by the server); a Noise handshake over the data channel (less mature in browsers); a PAKE with a short spoken code (needed only if people must type codes).
+
+## 5. Invitation security, expiry and recovery
+
+- **Guessing:** 128-bit secret and room ID; the server also rate limits.
+- **Opening the link does nothing by itself.** No connection is made until the person presses **Connect**, so link previews and scanners cannot use it up.
+- **One recipient (D4).** On approval (or on first connection when approval is off), the recipient creates a 32-byte recipient key and sends it over the encrypted channel. From then on the invitation answers only to proof of that key. The browser stores it as a non-extractable key.
+- **Sender approval (D5):** on by default, with the 6-digit comparison of section 4. **No file names or sizes are sent until the sender approves.** The cost: the sender must be at the computer when the recipient connects. With approval off for an invitation, whoever opens the link first gets the files.
+- **Expiry:** not accepted within 24 hours (D3): refused. Once accepted, the 24 hours no longer apply; it stays resumable until done or cancelled, and lapses after 7 days without activity (D6).
+- **Revoke:** the sender stops answering and closes any connection. Data already received stays with the recipient.
+- **Sender restart:** secret, owner token and recipient key are kept in the local database, encrypted with Windows DPAPI for the current user, and deleted on completion, revocation or lapse. Browser senders keep them in memory only.
+- **Recipient reload:** the page removes the `#` part from the address bar and keeps the secret in `sessionStorage`. After closing the tab, the recipient clicks the original link again.
+
+## 6. File integrity
+
+- Files are split into 1 MiB blocks. The sender sends each block's BLAKE3 hash; the recipient checks it **before writing**, and asks again for a bad block.
+- A file's fingerprint is BLAKE3 over a domain label, the size and the list of block hashes. Neither side must re-read finished data after a restart. It is not the same value as `b3sum` of the file.
+- **"Verified"** means received data matched. **"Saved"** appears only after the browser's `close()` succeeds. Saved files are not read back from disk by default.
+- **Changed source:** size and modification time are checked when a file is opened, when it ends and on resume, and the last confirmed block is re-hashed on resume. A change stops that file. An edit preserving size and time, in data already sent, goes unnoticed. **Accepted.**
+- This detects corruption. It does not prove the sender is honest.
+
+Matching BLAKE3 results between Rust and the browser: **Tested**.
+
+## 7. Local filesystem access
+
+**Sender**
+- Reads only what was picked through a native dialog or drop, handled in Rust. The interface never passes a path to the engine.
+- Does not follow symbolic links or junctions inside folders.
+- The recipient refers to files by number in the manifest; offsets are range checked. No path ever comes from the recipient.
+
+**Recipient** (a hostile sender is assumed)
+- Paths arrive as lists of name segments, never as one string. Rejected or renamed: `.`, `..`, separators, drive letters, control characters, `< > : " | ? *`, Windows reserved names (with or without extension), trailing dots or spaces, segments over 255 units, depth over 32.
+- Names that collide ignoring case or after Unicode NFC normalisation get a suffix. Existing files are never overwritten.
+- Limits: 100,000 files, a capped manifest, and no more bytes than each declared size.
+- Total size is shown before accepting. Files that can run code get a warning.
+- After a crash, an empty target file and a `.crswap` file with unencrypted partial data remain (**Tested**). The page removes its own empty file and tells the user about the other. Whether it may delete it: **Open**.
+
+## 8. Metadata exposure
+
+| Service | Receives | Can observe | Never receives |
+|---|---|---|---|
+| Website host | Page requests | IP address, browser, time | The `#` part, files, names |
+| Signaling server | Room ID, owner token, sealed messages | Both IP addresses, timing, message sizes, which two connected | The secret, file names, sizes, contents, local addresses |
+| STUN (Cloudflare) | An address query | IP address, time | Anything about the transfer |
+| The other person | Manifest and files | IP addresses, including the sender's local network address | Other files |
+| Share channel | The whole link | Everything needed to receive until accepted | |
+| TURN (not in first version) | Encrypted packets | Both IP addresses, volume, timing | Readable contents |
+
+The signaling server logs no message bodies, room IDs or tokens, and holds IP addresses in memory only for rate limiting. No analytics anywhere. Hosting providers may keep their own logs; that is decided and disclosed in Stage 9.
+
+## 9. Relay behaviour
+
+No relay in the first version (D1): no TURN address is configured, so none can be used. When added: consent from both people each time, short-lived credentials, a visible "relayed" label, and DTLS stays end to end so the relay cannot read files.
+
+## 10. Browser-specific risks
+
+| Risk | Mitigation | Status |
+|---|---|---|
+| The site (or whoever controls its deployment) serves code that steals the secret or files | No third-party scripts, strict headers, reviewed and reproducible builds, public source before release. It cannot be removed for browser users; the desktop app avoids it | Accepted, disclosed |
+| Script injection | CSP `default-src 'none'`; own scripts only, plus `'wasm-unsafe-eval'` for hashing; Trusted Types; `frame-ancestors 'none'`; `base-uri` and `form-action 'none'`; no HTML built from names | Designed |
+| CSP gives no dependable limit on where WebRTC connects | Rely on preventing injection | Accepted |
+| Browser extensions with page access | Cannot be prevented; say so | Accepted |
+| History or sync keeps the link with its `#` part | `replaceState` on load. Whether Chrome's history then drops it | Open |
+| Persisted folder permission or recipient key outlives the transfer | Delete on completion | Designed |
+| Tab closed or crashed | Finished files kept, unfinished file restarts | Tested (leftovers), Designed (resume) |
+| Chrome or Windows safety checks at `close()` may contact their vendor | Check and disclose | Open |
+
+## 11. Desktop app risks
+
+| Risk | Mitigation | Status |
+|---|---|---|
+| Interface code reaches the filesystem | Narrow Tauri capabilities, no filesystem or shell plugin, commands take IDs not paths, arguments validated | Designed |
+| Secrets in logs | Secrets are a type that cannot be printed; logs hold no names, links or addresses | Designed |
+| Link kept by Windows clipboard history or cloud clipboard | Rust writes the clipboard with the exclusion flags | Open (confirm library support) |
+| Local database read by another user | DPAPI for secrets; user-profile location; "clear history" | Designed |
+| Tampered installer or update | Code signing and signed updates (Stage 15; signing costs money) | Open |
+
+## 12. Dependency risks
+
+| Dependency | Risk | Response |
+|---|---|---|
+| webrtc-rs 0.21.3 | Release candidate; one unexplained, self-recovering disconnect in the 10 GiB run | Pin exactly, one interface around it, WebView2 fallback, interop and tamper tests on every upgrade |
+| WebView2, Chrome | Update on their own | Smoke test against current versions |
+| hash-wasm | Single maintainer | Pin; test vectors shared with Rust |
+| `chrono` (unmaintained notice) | Seen only in the Tauri experiment's lock file | Recheck at scaffold |
+| All others | Vulnerable or hijacked releases | Lock files, `cargo audit` and `npm audit` in checks, few dependencies, no install scripts unless reviewed |
+
+## 13. Other threats
+
+| Threat | Response | Status |
+|---|---|---|
+| Someone else gets the link first | Sender approval before any file details; the intended recipient sees "already in use". No protection with approval off | Designed |
+| A link holder poses as the sender, or sits in the middle | The server requires the owner token for the sender's place. Against a link holder **and** a hostile server, only comparing codes helps | Designed; accepted when codes are not compared |
+| Flooding the signaling server or the sender | Size and rate limits, at most 3 unaccepted connections, rooms exist only while the sender is connected | Designed |
+| Hostile server denies or delays service | Cannot be prevented; no data is exposed | Accepted |
+| Malformed protocol messages | Strict parsing with size limits; fuzz tests (Stage 14) | Designed |
+| Disk fills, drive removed | Stop cleanly, keep state, explain | Designed |
