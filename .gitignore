@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+.playwright-mcp/
+.test-data/
+*.crswap
+*.log
+.env
+.claude/settings.local.json
+poc/tauri-sender/gen/

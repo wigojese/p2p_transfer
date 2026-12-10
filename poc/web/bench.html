@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Raw data channel baseline</title><pre id="log"></pre>
+<script type="module">
+// Baseline: two peer connections in one page, no protocol, no disk.
+import { params, post, MiB } from './common.js';
+const total = Number(params.get('size') || 128) * MiB;
+const msg = new Uint8Array(Number(params.get('msg') || 64) * 1024);
+const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate);
+b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+const dc = a.createDataChannel('x');
+let got = 0, sent = 0, t0;
+b.ondatachannel = (e) => {
+  e.channel.binaryType = 'arraybuffer';
+  e.channel.onmessage = (m) => {
+    got += m.data.byteLength;
+    if (got >= total) post('/result', { ok: true, MBps: +(total / 1e6 / ((performance.now() - t0) / 1000)).toFixed(1), msgKiB: msg.length / 1024 });
+  };
+};
+const pump = () => {
+  while (sent < total && dc.bufferedAmount < 8 * MiB) { dc.send(msg); sent += msg.length; }
+};
+dc.bufferedAmountLowThreshold = 1 * MiB;
+dc.onbufferedamountlow = pump;
+dc.onopen = () => { t0 = performance.now(); pump(); };
+await a.setLocalDescription(await a.createOffer());
+await b.setRemoteDescription(a.localDescription);
+await b.setLocalDescription(await b.createAnswer());
+await a.setRemoteDescription(b.localDescription);
+</script>

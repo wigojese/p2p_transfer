@@ -1,0 +1,6 @@
+{
+  "name": "passage-poc",
+  "private": true,
+  "type": "module",
+  "dependencies": { "hash-wasm": "4.13.0" }
+}
