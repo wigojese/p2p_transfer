@@ -1,6 +1,6 @@
 # UX flows and screen map
 
-Stage 5, 2026-12-11. Status: **approved** (2026-12-11). Prototype: `design-samples/screens.html` (open in a browser; add `#<id>` to jump to a screen). Sample data only.
+Stage 5, 2026-12-11. Status: **approved** (2026-12-11). Prototype: `design-samples/screens.html` (open in a browser; add `#<id>` to jump to a screen). Sample data only. Looks are superseded by Crossing (`DESIGN_SYSTEM.md`).
 
 ## Sender (Windows app)
 

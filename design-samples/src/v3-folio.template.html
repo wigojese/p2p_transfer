@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
+<title>Passage sample 3: Folio</title>
+<style>
+@font-face{font-family:Newsreader;src:url(data:font/woff2;base64,{{newsreader}}) format("woff2");font-weight:200 800}
+@font-face{font-family:Instrument;src:url(data:font/woff2;base64,{{instrument}}) format("woff2");font-weight:400 700}
+:root{--bg:#dddbe3;--panel:#fff;--ink:#2a1426;--muted:#5d4658;--rule:#d9ccd6;--edge:#857080;--lead:#6d1d55;--butter:#ffd75e;--rose:#f9c9d2;--on-lead:#fff;--move:#df4317;--hit:rgba(109,29,85,.35);
+  --font:Instrument,system-ui,sans-serif;--display:Newsreader,Georgia,serif;--radius:2px;--cell:0px;--head-weight:600;--head-track:-.015em;--fold:56px;--tab:52px}
+{{>shared.css}}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px 24px;flex-wrap:wrap;padding:8px clamp(14px,4vw,48px)}
+.top nav{display:flex;gap:4px 24px}
+.top nav a{min-height:44px;display:inline-flex;align-items:center}
+.logo{font-size:26px;font-weight:600}
+
+.stack{max-width:1240px;margin:0 auto;padding:0 clamp(8px,2vw,24px) 0}
+/* each section is a sheet with a turned corner */
+.sheet{position:relative;margin-bottom:12vh;scroll-margin-top:calc(var(--n)*var(--tab) + 8px);transform-origin:50% 0}
+.paper{background:var(--paper);color:var(--on,var(--ink));min-height:min(74vh,100vh - 4*var(--tab) - 12px);padding:0 clamp(20px,5vw,72px) min(56px,4vh);
+  clip-path:polygon(0 0,calc(100% - var(--fold)) 0,100% var(--fold),100% 100%,0 100%)}
+.sheet::after{content:"";position:absolute;top:0;right:0;width:var(--fold);height:var(--fold);background:rgba(42,20,38,.22);clip-path:polygon(0 0,100% 100%,0 100%)}
+/* the strip that stays visible when the next sheet covers this one */
+.tab{display:flex;align-items:center;gap:14px;width:100%;height:var(--tab);background:none;border:0;border-bottom:1px solid currentColor;font:600 19px/1 var(--display);text-align:left;color:inherit;padding-right:var(--fold)}
+.body{padding-top:clamp(20px,min(5vw,4vh),56px)}
+.sheet h2:not(.step h2){font-size:clamp(36px,min(5.6vw,8.6vh),80px);font-weight:600;letter-spacing:-.02em;max-width:17ch;margin-bottom:min(24px,2.6vh)}
+.s1{--paper:var(--panel)}.s2{--paper:var(--butter)}.s3{--paper:var(--rose)}.s4{--paper:#fff}.s5{--paper:var(--lead);--on:#fff;--focus:#fff;--muted:#f0d9e9}
+/* stacking only where the whole sheet fits on screen; a script checks each one */
+.sheet.stuck{position:sticky;top:calc(var(--i)*var(--tab))}
+.sheet.stuck .paper{box-shadow:none}
+.sheet{filter:drop-shadow(0 -3px 14px rgba(42,20,38,.16))}
+
+.hero .paper{min-height:80vh}
+.hero h1{font-size:clamp(60px,9.4vw,144px);font-weight:500;letter-spacing:-.035em;line-height:.86;margin-bottom:24px;pointer-events:none}
+.hero h1 span{display:block;white-space:nowrap}
+.hero h1 span+span{padding-left:.55em}
+.hero .lede{pointer-events:none}
+.hero-cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:40px;align-items:end;padding-top:40px}
+.pocket{border:2px dashed var(--lead);padding:clamp(24px,3vw,40px);min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:20px;background:rgba(255,255,255,.75)}
+.pocket strong{font:600 clamp(30px,3.4vw,46px)/1.05 var(--display)}
+.cansend .recv-only,.nosend .send-only{display:none}
+
+/* how: a numbered list set like a page of instructions */
+.listing{counter-reset:s;max-width:860px}
+.listing li{counter-increment:s;display:grid;grid-template-columns:90px minmax(0,1fr);border-top:2px solid var(--ink);padding:18px 0}
+.listing li::before{content:counter(s);font:500 68px/.9 var(--display)}
+.listing b{display:block;font:600 clamp(22px,2.4vw,32px)/1.15 var(--display)}
+.ledger{border-collapse:collapse;width:100%;max-width:900px}
+.ledger th,.ledger td{text-align:left;vertical-align:top;border-top:1px solid var(--ink);padding:14px 16px 14px 0}
+.ledger th{font:600 22px/1.2 var(--display);width:36%}
+.quote{font:500 clamp(22px,min(2.8vw,4vh),38px)/1.3 var(--display);max-width:34ch}
+.slip{display:flex;gap:6px;margin:min(32px,3vh) 0 0;max-width:640px}
+.slip i{flex:1;height:min(64px,7vh);background:var(--lead)}
+.slip i.r{background:var(--move)}
+.slip i.g{background:var(--rule)}
+footer{display:flex;flex-wrap:wrap;gap:4px 28px;margin-top:56px;border-top:1px solid #c598b8;padding-top:8px}
+footer a{min-height:44px;display:inline-flex;align-items:center}
+.s5 .btn{border-color:#fff}
+
+/* product: a record that grows on the first sheet; finished steps stay as lines you can read back */
+.record{max-width:760px;padding-top:32px}
+.record-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.record-head h2{font-size:22px!important;margin:0!important}
+.past li{display:grid;grid-template-columns:20px 90px minmax(0,1fr);gap:12px;align-items:center;min-height:44px;border-top:1px solid var(--rule)}
+.past li::before{content:"";width:12px;height:12px;background:var(--lead)}
+.past b{font-family:var(--display);font-size:18px}
+.current{border-top:2px solid var(--ink);padding-top:24px}
+.current.enter{animation:unfold .42s cubic-bezier(.2,.7,.2,1)}
+@keyframes unfold{from{clip-path:inset(0 0 100% 0);transform:translateY(-14px)}to{clip-path:inset(0 0 0 0);transform:none}}
+
+@media (max-width:860px){
+  :root{--fold:36px;--tab:48px}
+  .top nav{display:none}
+  .hero-cols{grid-template-columns:minmax(0,1fr)}
+  .hero h1 span+span{padding-left:0}
+  .listing li{grid-template-columns:52px minmax(0,1fr)}
+  .listing li::before{font-size:48px}
+  .ledger,.ledger tbody,.ledger tr,.ledger th,.ledger td{display:block;width:100%}
+  .ledger td{border:0;padding-top:0}
+  .past li{grid-template-columns:20px minmax(0,1fr)}
+  .past li span{grid-column:2;margin-bottom:8px}
+}
+</style>
+</head>
+<body>
+<div class="sample"><span>Design sample 3 of 3: Folio</span><a href="variants.html">All three samples</a></div>
+<header class="top"><a class="logo" href="#start"><svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true"><path fill="#6d1d55" d="M0 0h14l8 8v18H0z"/><path fill="#ffd75e" d="M14 0l8 8h-8z"/></svg>Passage</a>
+  <nav aria-label="Sections"><a href="#how">How it works</a><a href="#privacy">Privacy</a><a href="#large">Large files</a><a href="#app">Windows app</a></nav></header>
+<main class="stack">
+  <section class="sheet hero s1" id="start" style="--i:0;--n:0" aria-label="Start"><div class="paper hashero">
+    <button type="button" class="tab" data-jump="start">Your transfer</button>
+    <div class="hero-cols" id="intro">
+      <div><h1><span>Straight</span> <span>across.</span></h1><p class="lede">Big files go from your computer to theirs, checked piece by piece. Nothing is uploaded to our cloud storage.</p>
+        <p class="also"><a class="send-only" href="?receive">Receive with a link</a><a href="#app">Get the Windows app</a></p></div>
+      <div class="pocket"><strong><span class="send-only">Drop your files here.</span><span class="recv-only">Got a link?</span></strong>
+        <button type="button" class="btn p" data-start><span class="send-only">Choose files</span><span class="recv-only">Receive with a link</span></button>
+        <button type="button" class="btn send-only" data-start>Choose a folder</button>
+        <span class="muted recv-only">Sending works from a computer.</span></div>
+    </div>
+    <div class="record" id="record" hidden>
+      <div class="record-head"><h2>Record of this transfer</h2><button type="button" class="linkish" id="close">Close record</button></div>
+      <ol class="past" id="past"></ol>
+      <div class="current" id="stepbox"></div>
+    </div>
+  </div></section>
+
+  <section class="sheet s2" id="how" style="--i:1;--n:1" aria-label="How it works"><div class="paper">
+    <button type="button" class="tab" data-jump="how">How it works</button>
+    <div class="body"><h2>Pick, share, save.</h2>
+      <ol class="listing"><li><div><b>Pick files or folders</b>No zipping and no upload.</div></li><li><div><b>Share a private link</b>Send it however you like, then compare a short code.</div></li><li><div><b>They accept and save</b>The files go into a folder they choose.</div></li></ol></div>
+  </div></section>
+
+  <section class="sheet s3" id="privacy" style="--i:2;--n:2" aria-label="Privacy"><div class="paper">
+    <button type="button" class="tab" data-jump="privacy">Privacy</button>
+    <div class="body"><h2>Who gets to read what</h2>
+      <table class="ledger">
+        <tr><th scope="row">The other person</th><td>Your files and your IP address.</td></tr>
+        <tr><th scope="row">Our connection server</th><td>Network addresses and when you connected. Not file names or contents.</td></tr>
+        <tr><th scope="row">Where you share the link</th><td>The whole link, which is enough to ask for the files. That is why you compare a code.</td></tr>
+      </table></div>
+  </div></section>
+
+  <section class="sheet s4" id="large" style="--i:3;--n:3" aria-label="Large files"><div class="paper">
+    <button type="button" class="tab" data-jump="large">Large files</button>
+    <div class="body"><h2>A dropped line is not a lost day.</h2>
+      <p class="quote">If the connection drops, it carries on from the last checked piece. If the receiving tab closes, finished files are kept and the unfinished one starts again.</p>
+      <div class="slip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="r"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></div></div>
+  </div></section>
+
+  <section class="sheet s5" id="app" style="--i:4;--n:4" aria-label="Windows app"><div class="paper">
+    <button type="button" class="tab" data-jump="app">Windows app</button>
+    <div class="body"><h2>Passage for Windows</h2><p class="lede">Keeps sending in the background and continues after a restart. Recipients need nothing installed.</p>
+      <div class="row"><button type="button" class="btn" disabled>No app to download yet</button></div>
+      <footer><a href="#start">Documentation</a><a href="#privacy">Privacy</a><a href="#large">Compatibility</a><a href="#app">Source code</a></footer></div>
+  </div></section>
+</main>
+
+<script>
+{{>shared.js}}
+const $=id=>document.getElementById(id);
+const sheets=[...document.querySelectorAll('.sheet')];
+/* a sheet sticks only if all of it fits below the tabs above it; the first one
+   never sticks while a transfer is open, so nothing can slide over its buttons */
+function layout(){
+  sheets.forEach((s,i)=>{
+    s.classList.remove('stuck');
+    const tab=s.querySelector('.tab').offsetHeight;
+    const working=i===0&&!document.getElementById('record').hidden;
+    s.classList.toggle('stuck',!working&&!reduce.matches&&s.offsetHeight<=innerHeight-i*tab);
+  });
+  settle();
+}
+/* the sheet underneath steps back a little as the next one arrives */
+function settle(){
+  sheets.forEach((s,i)=>{
+    const next=sheets[i+1];
+    let t=0;
+    if(next&&s.classList.contains('stuck')){
+      const gap=next.getBoundingClientRect().top-s.getBoundingClientRect().top;
+      t=Math.min(1,Math.max(0,1-gap/(innerHeight*.7)));
+    }
+    s.style.transform=t?`scale(${1-t*.02})`:'';
+  });
+}
+/* offsetTop of a stuck sheet is where it sits now, so measure its place in the flow instead */
+function jump(id){
+  const s=$(id),i=sheets.indexOf(s);
+  let y=document.querySelector('.stack').getBoundingClientRect().top+scrollY;
+  for(const earlier of sheets.slice(0,i))y+=earlier.offsetHeight+parseFloat(getComputedStyle(earlier).marginBottom);
+  scrollTo({top:y-i*s.querySelector('.tab').offsetHeight,behavior:reduce.matches?'instant':'smooth'});
+}
+document.addEventListener('click',e=>{
+  const tab=e.target.closest('[data-jump]');if(tab)return jump(tab.dataset.jump);
+  const a=e.target.closest('a[href^="#"]');if(a){e.preventDefault();jump(a.getAttribute('href').slice(1))}
+});
+/* keyboard focus must not sit under a later sheet */
+document.querySelector('.stack').addEventListener('focusin',e=>{
+  const s=e.target.closest('.sheet'),r=e.target.getBoundingClientRect();
+  const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+  if(hit&&!s.contains(hit))jump(s.id);
+});
+addEventListener('scroll',settle,{passive:true});addEventListener('resize',layout);reduce.addEventListener('change',layout);
+
+const record=$('record'),intro=$('intro'),stepbox=$('stepbox'),past=$('past');
+let opener,reached=-1;
+const show=on=>{record.hidden=!on;intro.hidden=on;layout();if(!on){reached=-1;opener?.focus({preventScroll:true})}};
+const paint=(s,dir)=>{
+  if(record.hidden)show(true);
+  past.innerHTML=STEPS.slice(0,s.i).filter(st=>st.done).map(st=>`<li><b>${st.name}</b><span>${st.done}</span></li>`).join('');
+  stepbox.innerHTML=stepHTML(s);
+  stepbox.classList.remove('enter');
+  if(dir){stepbox.offsetWidth;stepbox.classList.add('enter')}
+  layout();
+  focusStep(stepbox);
+  const top=stepbox.getBoundingClientRect().top;
+  if(dir&&(top<0||top>innerHeight*.3))scrollBy({top:top-innerHeight*.2,behavior:reduce.matches?'instant':'smooth'});
+};
+const flow=createFlow(paint,()=>{show(false);jump('start')});
+document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',()=>{opener=b;flow.start()}));
+$('close').onclick=()=>{show(false);jump('start')};
+
+setupGrid(document.querySelector('.hero .paper'));
+document.fonts.ready.then(layout);layout();
+</script>
+</body>
+</html>

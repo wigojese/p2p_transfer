@@ -33,3 +33,14 @@ webrtc-rs behind one interface, WebView2 as fallback. Evidence and risks: `poc/R
 - D6: an accepted transfer lapses after 7 days without activity.
 - D7: Windows 11 supported; Windows 10 not promised or tested.
 - Receiver worker layout (and any minimum browser version) is settled in Stage 10.
+
+## 2026-12-11: Stage 5 approved; design choice reopened
+The user approved Stage 5 and asked, at the start of Stage 6, for three designs that differ in colour and in layout, shape, scrolling, movement between sections and flow. Direction D stays on record until one is chosen; its palette and square rules do not bind the samples. The scaffold waits for the choice, because tokens and components depend on it.
+
+Samples (`design-samples/variants.html`): 1 Tiles (cobalt; squares, snapping screens, mosaic wipe, one step per screen), 2 Crossing (green and orange; circles, sideways route, both sides shown), 3 Folio (plum, butter, rose; folded sheets that stack, a growing record). Recommended: 3.
+
+## 2026-12-11: Visual direction Crossing (chosen by the user)
+Chosen over the recommended Folio. It replaces direction D. Accepted with it, as listed when the samples were delivered:
+- Rounded shapes throughout, which Part 7.1 of the instruction lists under "avoid".
+- Pine green leads instead of 7.1's restrained blue accent.
+- **The hero grid lights in the lead green at 35%, not blue as Part 8.2 says.** Do not "fix" it back.

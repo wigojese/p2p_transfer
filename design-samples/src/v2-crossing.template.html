@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
+<title>Passage sample 2: Crossing</title>
+<style>
+@font-face{font-family:Bricolage;src:url(data:font/woff2;base64,{{bricolage}}) format("woff2");font-weight:200 800}
+:root{--bg:#e8f2ed;--panel:#fff;--ink:#0d2a22;--muted:#42605a;--rule:#bcd5ca;--edge:#5f8276;--lead:#0a6e52;--soft:#bfe6d3;--on-lead:#fff;--move:#e4590a;--hit:rgba(10,110,82,.35);
+  --font:Bricolage,system-ui,sans-serif;--display:Bricolage,system-ui,sans-serif;--radius:999px;--cell:50%;--head-weight:800;--head-track:-.03em}
+{{>shared.css}}
+.field input{padding:0 20px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px clamp(18px,4vw,56px)}
+
+.panel{position:relative;padding:48px clamp(18px,5vw,72px);display:flex;flex-direction:column;justify-content:safe center;min-width:0}
+.panel h2{font-size:clamp(40px,5.4vw,84px);font-weight:800;letter-spacing:-.035em;max-width:13ch;margin-bottom:24px}
+
+.hero h1{font-size:clamp(64px,10vw,164px);font-weight:800;letter-spacing:-.045em;line-height:.9;margin-bottom:24px;pointer-events:none}
+.hero h1 span{display:block}
+.hero .lede{pointer-events:none}
+.hero-cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px;align-items:center}
+.disc{width:min(100%,520px,62vh);aspect-ratio:1;border-radius:50%;background:var(--lead);color:#fff;justify-self:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;padding:40px;position:relative;--focus:#fff}
+.disc::before{content:"";position:absolute;pointer-events:none;inset:-22px;border:2px dashed var(--edge);border-radius:50%}
+.disc .btn+.btn{background:transparent;color:#fff;margin-top:-8px}
+.disc strong{font-size:clamp(28px,3.4vw,50px);font-weight:800;line-height:1;letter-spacing:-.03em;max-width:10ch}
+.disc .btn{background:#fff;border-color:#fff;color:var(--lead)}
+.cansend .recv-only,.nosend .send-only{display:none}
+
+/* how: three overlapping discs read left to right */
+.chain{display:flex;align-items:center;counter-reset:s}
+.chain li{counter-increment:s;width:min(30vw,380px,60vh);aspect-ratio:1;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:36px;mix-blend-mode:multiply}
+.chain li+li{margin-left:-28px}
+.chain li:nth-child(1){background:var(--soft)}
+.chain li:nth-child(2){background:#ffd3b3}
+.chain li:nth-child(3){background:#cfe0f0}
+.chain li::before{content:counter(s);font-size:56px;font-weight:800;line-height:1}
+.chain b{font-size:clamp(18px,1.8vw,26px);line-height:1.15;margin:8px 0}
+
+/* privacy: a picture of who is on the path and who is not */
+.path{display:grid;grid-template-columns:auto 1fr auto 1fr auto;grid-template-rows:auto auto;align-items:center;max-width:980px;margin-bottom:28px;text-align:center;font-weight:700}
+.node{width:clamp(84px,11vw,150px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;line-height:1.15;padding:10px;font-size:clamp(13px,1.3vw,17px)}
+.node.dev{background:var(--lead);color:#fff}
+.node.srv{background:var(--panel);border:2px dashed var(--edge);grid-column:3;grid-row:1;margin-bottom:12px}
+.node.a{grid-column:1;grid-row:2}.node.b{grid-column:5;grid-row:2}
+.wire{grid-column:2/5;grid-row:2;height:14px;background:var(--lead);align-self:center}
+.say{grid-column:2/5;grid-row:3;padding-top:10px;font-size:15px}
+.hint{border-top:2px dashed var(--edge);transform:rotate(-14deg);grid-column:2;grid-row:1;align-self:end}
+.hint.r{transform:rotate(14deg);grid-column:4}
+
+.ribbon{display:flex;align-items:center;margin:0 0 32px;max-width:900px}
+.ribbon i{height:56px;border-radius:999px}
+.ribbon .v{flex:6;background:var(--lead)}
+.ribbon .r{width:56px;background:var(--move);margin:0 10px}
+.ribbon .g{flex:3;background:var(--rule)}
+
+.end{background:var(--ink);color:#fff;--focus:#fff}
+.end .btn{border-color:#fff}
+footer{display:flex;flex-wrap:wrap;gap:4px 28px;margin-top:56px}
+footer a{min-height:44px;display:inline-flex;align-items:center}
+
+/* the route: a dot crosses from your side to theirs as you move */
+.route{display:none}
+
+/* wide, tall, mouse, motion allowed: vertical scrolling moves the page sideways */
+.sideways .journey{height:500vh}
+.sideways .view{position:sticky;top:0;height:100vh;overflow:hidden}
+.sideways .track{display:flex;height:100%;width:500vw;will-change:transform}
+.sideways .panel{width:100vw;height:100%;flex:none;padding-bottom:96px;padding-top:68px}
+/* sideways panels cannot scroll, so their sizes follow the window height too */
+.sideways .panel h2{font-size:min(5.4vw,8.4vh,84px);margin-bottom:min(24px,2.6vh)}
+.sideways .hero h1{font-size:min(10vw,17vh,164px)}
+.sideways .disc{width:min(100%,520px,60vh)}
+.sideways .chain li{width:min(30vw,380px,46vh);padding:24px}
+.sideways .node{width:min(11vw,150px,15vh)}
+.sideways .path{margin-bottom:min(28px,2vh)}
+.sideways .ribbon{margin-bottom:min(32px,3vh)}
+.sideways footer{margin-top:min(56px,5vh)}
+.sideways #site .top{position:fixed;left:0;right:0;top:0;z-index:10;transform:translateY(var(--top,44px))}
+.sideways .route{display:block;position:fixed;left:0;right:0;bottom:0;z-index:15;background:var(--panel);padding:10px clamp(18px,4vw,56px) 8px}
+.route ol{display:flex;justify-content:space-between;position:relative}
+.route ol::before{content:"";position:absolute;left:12px;right:12px;top:11px;height:2px;background:var(--rule)}
+.route a{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;min-height:48px;text-decoration:none;font-size:13px;position:relative}
+.route li:first-child a{align-items:flex-start}
+.route li:last-child a{align-items:flex-end}
+.route a i{width:24px;height:24px;border-radius:50%;background:var(--panel);border:2px solid var(--edge)}
+.route a[aria-current] i{border-color:var(--lead);border-width:7px}
+.route a[aria-current]{font-weight:800}
+.route .dot{position:absolute;top:5px;left:0;width:14px;height:14px;border-radius:50%;background:var(--move);pointer-events:none;z-index:1}
+
+/* product: your side and theirs, visible together */
+.stage{min-height:calc(100vh - 44px);display:flex;flex-direction:column;padding:0 clamp(12px,3vw,40px) 40px}
+.stops{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 20px}
+.stops li{padding:4px 14px;border-radius:999px;border:1px solid var(--rule);font-size:14px;color:var(--muted)}
+.stops li.now{background:var(--ink);border-color:var(--ink);color:#fff}
+.stops li.past{background:var(--soft);border-color:var(--soft);color:var(--ink)}
+.sides{display:grid;grid-template-columns:minmax(0,1.5fr) 80px minmax(0,1fr);align-items:stretch;flex:1}
+.mine{background:var(--panel);border-radius:40px;padding:clamp(22px,4vw,48px);overflow:hidden;view-transition-name:mine}
+.link{align-self:center;height:6px;background:repeating-linear-gradient(90deg,var(--edge) 0 8px,transparent 8px 16px);position:relative}
+.link.on{background:var(--lead)}
+.theirs{align-self:center;background:var(--soft);border-radius:50%;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12%;view-transition-name:theirs}
+.theirs strong{font-size:clamp(24px,3vw,44px);font-weight:800;line-height:1.05;margin:8px 0}
+.theirs span{font-size:14px;max-width:26ch}
+::view-transition-old(mine),::view-transition-new(mine){animation-duration:.45s;animation-timing-function:cubic-bezier(.7,0,.2,1)}
+.fwd::view-transition-old(mine){animation-name:to-left}.fwd::view-transition-new(mine){animation-name:from-right}
+.rev::view-transition-old(mine){animation-name:to-right}.rev::view-transition-new(mine){animation-name:from-left}
+@keyframes to-left{to{transform:translateX(-40%);opacity:0}}
+@keyframes from-right{from{transform:translateX(40%);opacity:0}}
+@keyframes to-right{to{transform:translateX(40%);opacity:0}}
+@keyframes from-left{from{transform:translateX(-40%);opacity:0}}
+
+@media (max-width:900px){
+  .hero-cols{grid-template-columns:minmax(0,1fr)}
+  .disc{width:min(100% - 44px,380px)}
+  .chain{flex-direction:column}
+  .chain li{width:min(100%,320px)}
+  .chain li+li{margin:-24px 0 0}
+  .path{grid-template-columns:auto 1fr auto 1fr auto;font-size:13px}
+  .sides{grid-template-columns:minmax(0,1fr)}
+  .link{width:6px;height:36px;justify-self:center;background:repeating-linear-gradient(180deg,var(--edge) 0 8px,transparent 8px 16px)}
+  .mine{border-radius:28px}
+  .theirs{border-radius:999px;aspect-ratio:auto;padding:24px 32px}
+}
+</style>
+</head>
+<body>
+<div class="sample"><span>Design sample 2 of 3: Crossing</span><a href="variants.html">All three samples</a></div>
+<div id="site">
+<header class="top"><a class="logo" href="#start"><svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true"><circle cx="9" cy="9" r="9" fill="#0a6e52"/><circle cx="27" cy="9" r="7" fill="none" stroke="#0a6e52" stroke-width="3"/></svg>Passage</a><button type="button" class="btn send-only" data-start>Send files</button></header>
+<main class="journey" id="journey"><div class="view" id="view"><div class="track" id="track">
+  <section class="panel hero hashero" id="start" aria-label="Start">
+    <div class="hero-cols">
+      <div><h1><span>Straight</span> <span>across.</span></h1><p class="lede">Big files go from your computer to theirs, checked piece by piece. Nothing is uploaded to our cloud storage.</p>
+        <p class="muted recv-only" style="margin-top:16px">Sending works from a computer. On this device you can open a link someone sent you.</p>
+        <p class="also"><a class="send-only" href="?receive">Receive with a link</a><a href="#app">Get the Windows app</a></p></div>
+      <div class="disc"><strong><span class="send-only">Drop your files here.</span><span class="recv-only">Got a link?</span></strong>
+        <button type="button" class="btn" data-start><span class="send-only">Choose files</span><span class="recv-only">Receive with a link</span></button>
+        <button type="button" class="btn send-only" data-start>Choose a folder</button></div>
+    </div>
+  </section>
+
+  <section class="panel" id="how" aria-label="How it works">
+    <h2>Three stops, no depot.</h2>
+    <ol class="chain">
+      <li><b>Pick files or folders</b>No zipping and no upload.</li>
+      <li><b>Share a private link</b>Then compare a short code.</li>
+      <li><b>They accept and save</b>Into a folder they choose.</li>
+    </ol>
+  </section>
+
+  <section class="panel" id="privacy" aria-label="Privacy">
+    <h2>We’re beside the path, not on it.</h2>
+    <div class="path" role="img" aria-label="Your device and theirs are joined directly. A small server above helps them find each other. Files do not pass through it.">
+      <div class="node srv">Our server</div><span class="hint"></span><span class="hint r"></span>
+      <div class="node dev a">Your computer</div><div class="wire"></div><div class="node dev b">Their computer</div>
+      <p class="say">Files travel here, encrypted</p>
+    </div>
+    <p class="lede">The server introduces the two devices. It sees network addresses, not file names or contents. This does not make you anonymous.</p>
+  </section>
+
+  <section class="panel" id="large" aria-label="Large files">
+    <h2>The line can drop. Your place stays.</h2>
+    <div class="ribbon" aria-hidden="true"><i class="v"></i><i class="r"></i><i class="g"></i></div>
+    <p class="lede">If the connection drops, it carries on from the last checked piece. If the receiving tab closes, finished files are kept and the unfinished one starts again. Both computers need to stay on.</p>
+  </section>
+
+  <section class="panel end" id="app" aria-label="Windows app">
+    <h2>Passage for Windows</h2>
+    <p class="lede">Keeps sending in the background and continues after a restart. Recipients need nothing installed.</p>
+    <div class="row"><button type="button" class="btn" disabled>No app to download yet</button></div>
+    <footer><a href="#start">Documentation</a><a href="#privacy">Privacy</a><a href="#large">Compatibility</a><a href="#app">Source code</a></footer>
+  </section>
+</div></div></main>
+<nav class="route" aria-label="Sections"><ol id="stopsnav">
+  <li><a href="#start"><i></i>Start</a></li><li><a href="#how"><i></i>How it works</a></li><li><a href="#privacy"><i></i>Privacy</a></li><li><a href="#large"><i></i>Large files</a></li><li><a href="#app"><i></i>Windows app</a></li>
+</ol></nav>
+</div>
+
+<div class="stage" id="flowbox" hidden>
+  <header class="top"><span class="logo">Passage</span><button type="button" class="linkish" id="close">Back to the site</button></header>
+  <ol class="stops" id="stops" aria-label="Progress through the steps"></ol>
+  <main class="sides"><div class="mine" id="stepbox"></div><div class="link" id="link" aria-hidden="true"></div><aside class="theirs" id="theirs"></aside></main>
+</div>
+
+<script>
+{{>shared.js}}
+const $=id=>document.getElementById(id);
+const root=document.documentElement,journey=$('journey'),track=$('track'),site=$('site');
+const panels=[...track.children];
+const routeLinks=[...document.querySelectorAll('.route a')];
+const dot=document.createElement('span');dot.className='dot';dot.setAttribute('aria-hidden','true');$('stopsnav').append(dot);
+
+const wide=matchMedia('(min-width: 900px) and (min-height: 640px) and (pointer: fine)');
+const sideways=()=>root.classList.contains('sideways');
+const range=()=>journey.offsetHeight-innerHeight;
+function paintRoute(){
+  if(!sideways())return;
+  const p=Math.min(1,Math.max(0,(scrollY-journey.offsetTop)/range()));
+  track.style.transform=`translate3d(${-p*(panels.length-1)*track.firstElementChild.offsetWidth}px,0,0)`;
+  /* the dot sits exactly on each stop and travels between them */
+  const origin=$('stopsnav').getBoundingClientRect().left;
+  const xs=routeLinks.map(a=>{const r=a.firstElementChild.getBoundingClientRect();return r.left+r.width/2-origin});
+  const at=p*(xs.length-1),n=Math.min(xs.length-2,Math.floor(at));
+  dot.style.left=(xs[n]+(xs[n+1]-xs[n])*(at-n)-7)+'px';
+  const i=Math.round(p*(panels.length-1));
+  routeLinks.forEach((a,n)=>n===i?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current'));
+  document.querySelector('#site .top').style.setProperty('--top',Math.max(0,44-scrollY)+'px');
+  document.querySelector('#site .top').style.color=i===panels.length-1?'#fff':'';
+}
+/* a sideways panel cannot scroll, so travel sideways only if every panel fits the window */
+const fits=panel=>{
+  const kids=[...panel.children].filter(k=>!k.classList.contains('grid')),css=getComputedStyle(panel);
+  const last=kids[kids.length-1];
+  const tall=last.getBoundingClientRect().bottom+parseFloat(getComputedStyle(last).marginBottom)-kids[0].getBoundingClientRect().top;
+  return tall+parseFloat(css.paddingTop)+parseFloat(css.paddingBottom)<=innerHeight+1;
+};
+function layout(){
+  root.classList.toggle('sideways',wide.matches&&!reduce.matches);
+  if(sideways()&&!panels.every(fits))root.classList.remove('sideways');
+  if(!sideways()){track.style.transform='';const t=document.querySelector('#site .top');t.style.color='';t.style.removeProperty('--top')}
+  paintRoute();
+}
+const toPanel=(i,smooth)=>{
+  if(sideways())scrollTo({top:journey.offsetTop+range()*i/(panels.length-1),behavior:smooth?'smooth':'instant'});
+  else panels[i].scrollIntoView({behavior:smooth&&!reduce.matches?'smooth':'instant'});
+};
+document.addEventListener('click',e=>{
+  const a=e.target.closest('#site a[href^="#"]');if(!a)return;
+  const i=panels.findIndex(p=>'#'+p.id===a.getAttribute('href'));if(i<0)return;
+  e.preventDefault();toPanel(i,true);
+});
+/* keyboard focus must never land off screen: bring its panel along */
+track.addEventListener('focusin',e=>{
+  if(!sideways())return;
+  $('view').scrollLeft=0;
+  /* keyboard only: scrolling on a mouse press would move the button before the click lands */
+  if(!e.target.matches(':focus-visible'))return;
+  const panel=e.target.closest('.panel'),r=panel.getBoundingClientRect();
+  if(Math.abs(r.left)>2)toPanel(panels.indexOf(panel),false);
+});
+addEventListener('scroll',paintRoute,{passive:true});
+addEventListener('resize',layout);document.fonts.ready.then(layout);wide.addEventListener('change',layout);reduce.addEventListener('change',layout);
+layout();
+
+const box=$('flowbox'),stepbox=$('stepbox');
+let opener,from=0;
+const show=on=>{
+  if(on===!box.hidden)return;
+  if(on){from=scrollY}
+  box.hidden=!on;site.hidden=on;
+  scrollTo(0,on?0:from);
+  if(!on){layout();scrollTo(0,from);paintRoute();opener?.focus({preventScroll:true})}
+};
+const paint=s=>{
+  show(true);
+  stepbox.innerHTML=stepHTML(s);
+  const [head,text]=s.ended?['Ended','The connection is closed.']:STEPS[s.i].theirs;
+  $('theirs').innerHTML=`<b>${ROLE==='send'?'Their side':'The sender’s side'}</b><strong>${head}</strong><span>${text}</span>`;
+  $('link').classList.toggle('on',!s.ended&&s.i>=(ROLE==='send'?3:1));
+  $('stops').innerHTML=STEPS.map((st,i)=>`<li class="${i<s.i?'past':i===s.i?'now':''}"${i===s.i?' aria-current="step"':''}>${st.name}</li>`).join('');
+  focusStep(stepbox);
+};
+const slide=(dir,change)=>{
+  if(!document.startViewTransition||reduce.matches)return change();
+  root.classList.toggle('fwd',dir>0);root.classList.toggle('rev',dir<0);
+  document.startViewTransition(change);
+};
+const flow=createFlow((s,dir)=>dir?slide(dir,()=>paint(s)):paint(s),()=>slide(-1,()=>show(false)));
+document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',()=>{opener=b;flow.start()}));
+$('close').onclick=()=>slide(-1,()=>show(false));
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)slide(-1,()=>show(false))});
+
+setupGrid($('start'));
+</script>
+</body>
+</html>

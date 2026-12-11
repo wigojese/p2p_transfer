@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
+<title>Passage sample 1: Tiles</title>
+<style>
+@font-face{font-family:Schibsted;src:url(data:font/woff2;base64,{{schibsted}}) format("woff2");font-weight:400 900}
+:root{--bg:#f3f4f2;--panel:#fff;--ink:#121419;--muted:#545963;--rule:#d6d9d5;--edge:#7b808a;--lead:#2340dd;--on-lead:#fff;--move:#d3102f;--hit:rgba(35,64,221,.35);
+  --font:Schibsted,system-ui,sans-serif;--display:Schibsted,system-ui,sans-serif;--radius:0px;--cell:0px;--head-weight:900;--head-track:-.04em;--rail:80px}
+{{>shared.css}}
+/* one full screen per idea; the browser snaps to each, loosely, so tall screens stay readable */
+html{scroll-snap-type:y proximity}
+.sample{scroll-snap-align:start}
+.page{margin-left:var(--rail)}
+.screen{min-height:100vh;min-height:100svh;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;padding:80px clamp(20px,5vw,80px)}
+.screen>h2{font-size:clamp(40px,7vw,104px);font-weight:900;letter-spacing:-.05em;line-height:.95;margin-bottom:40px;max-width:14ch}
+
+/* index rail: five squares, one per screen */
+.rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail);z-index:20;background:var(--panel);border-right:1px solid var(--rule);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.rail a{width:var(--rail);min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-decoration:none;font-size:12px;text-align:center;line-height:1.2}
+.rail i{width:20px;height:20px;box-shadow:inset 0 0 0 2px var(--ink);transition:background-color .2s,transform .2s}
+.rail a[aria-current] i{background:var(--lead);box-shadow:none;transform:scale(1.4)}
+.rail a[aria-current]{font-weight:800}
+
+.top{position:absolute;left:var(--rail);right:0;top:44px;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px clamp(20px,5vw,80px);z-index:5}
+
+.hero{min-height:calc(100svh - 44px);padding-top:96px;padding-bottom:40px}
+.hero-cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:40px;align-items:center}
+.hero h1{font-size:clamp(64px,10.5vw,176px);font-weight:900;letter-spacing:-.06em;line-height:.86;margin-bottom:28px;pointer-events:none}
+.hero h1 span{display:block}
+.hero .lede{pointer-events:none}
+/* the dropzone is one big square built from four tiles */
+.drop{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);aspect-ratio:1;width:100%;max-width:560px;justify-self:end;gap:4px}
+.drop>*{border:0;display:flex;align-items:flex-end;text-align:left;padding:clamp(14px,2vw,24px)}
+.drop .say{grid-area:1/1/3/4;background:var(--lead);color:#fff;font-size:clamp(30px,3.6vw,56px);font-weight:900;letter-spacing:-.04em;line-height:1}
+.drop button{background:var(--panel);font-weight:800;font-size:clamp(15px,1.4vw,18px);line-height:1.2;transition:background-color .12s,color .12s}
+.drop button:hover{background:var(--ink);color:#fff}
+.drop .files-b{grid-area:3/1/4/2}
+.drop .folder-b{grid-area:3/2/4/3}
+.nosend .drop .files-b{grid-column:1/3}
+.drop .red{grid-area:3/3/4/4;background:var(--move)}
+.cansend .recv-only,.nosend .send-only{display:none}
+
+/* how: a staircase, because the steps really are in order */
+.stairs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;counter-reset:s}
+.stairs li{counter-increment:s;background:var(--panel);aspect-ratio:1;padding:24px;display:flex;flex-direction:column;justify-content:flex-end}
+.stairs li::before{content:counter(s);font-size:clamp(64px,9vw,140px);font-weight:900;color:var(--lead);line-height:.8;margin-bottom:auto}
+.stairs li:nth-child(1){margin-top:160px}
+.stairs li:nth-child(2){margin-top:80px;margin-bottom:80px}
+.stairs li:nth-child(3){margin-bottom:160px}
+.stairs b{font-size:clamp(18px,2vw,26px);line-height:1.15;margin:12px 0 6px}
+
+.blue{background:var(--lead);color:#fff;--focus:#fff}
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.who>div{border-top:4px solid #fff;padding-top:16px}
+.who h3{font-size:24px;font-weight:800;margin-bottom:8px}
+
+.demo-map{display:grid;grid-template-columns:repeat(40,1fr);gap:3px;margin-bottom:24px}
+.demo-map i{aspect-ratio:1;background:var(--rule)}
+.demo-map i.v{background:var(--lead)}
+.demo-map i.r{background:var(--move)}
+.demo-map i.h{background:var(--panel);box-shadow:inset 0 0 0 2px var(--ink)}
+.dark{background:var(--ink);color:#fff;--focus:#fff}
+.dark .btn{border-color:#fff}
+footer{display:flex;flex-wrap:wrap;gap:4px 28px;margin-top:80px;border-top:1px solid #6a6e76;padding-top:12px}
+footer a{min-height:44px;display:inline-flex;align-items:center}
+
+/* mosaic wipe between screens and steps */
+.wipe{position:fixed;inset:0;z-index:50;display:grid;pointer-events:none}
+.wipe i{background:var(--lead);transform:scale(0);transition:transform .18s ease-in}
+.wipe.on i{transform:scale(1.02)}
+
+/* the product takes the whole screen, one decision at a time */
+.takeover{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;display:flex;flex-direction:column}
+.takeover header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px clamp(20px,5vw,64px);border-bottom:1px solid var(--rule);background:var(--panel)}
+.dots{display:flex;gap:4px}
+.dots li{width:clamp(14px,5vw,56px);height:14px;background:var(--rule)}
+.dots li.past{background:var(--lead)}
+.dots li.now{background:var(--ink)}
+.takeover main{flex:1;width:100%;max-width:960px;margin:0 auto;padding:clamp(24px,6vh,72px) clamp(20px,5vw,64px)}
+.takeover .step>h2,.takeover .step>div>h2{font-size:clamp(36px,6vw,76px)}
+.locked{overflow:hidden}
+
+@media (max-width:900px){
+  .rail{top:auto;right:0;width:auto;height:64px;flex-direction:row;justify-content:space-around;border:0;border-top:1px solid var(--rule)}
+  .rail a{width:auto;flex:1;min-height:63px}
+  .rail i{width:14px;height:14px}
+  .page{margin-left:0;padding-bottom:64px}
+  .top{left:0}
+  .takeover{z-index:40}
+  .hero-cols,.who{grid-template-columns:minmax(0,1fr)}
+  .who{gap:28px}
+  .drop{justify-self:start;aspect-ratio:auto;grid-template-rows:200px 96px}
+  .drop .say{grid-area:1/1/2/4}
+  .drop .red{grid-area:2/3/3/4}.drop .files-b{grid-area:2/1/3/2}
+  .drop .folder-b{grid-area:2/2/3/3}
+  .nosend .drop .files-b{grid-column:1/3}
+  .stairs{grid-template-columns:minmax(0,1fr)}
+  .stairs li{aspect-ratio:auto;min-height:200px;margin:0!important}
+  .stairs li:nth-child(1){margin-right:20%!important}
+  .stairs li:nth-child(2){margin-left:10%!important;margin-right:10%!important}
+  .stairs li:nth-child(3){margin-left:20%!important}
+  .demo-map{grid-template-columns:repeat(20,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="sample"><span>Design sample 1 of 3: Tiles</span><a href="variants.html">All three samples</a></div>
+<div id="site">
+<header class="top"><a class="logo" href="#start"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#2340dd" d="M0 0h11v11H0zM13 13h11v11H13zM0 13h11v11H0z"/><path fill="#d3102f" d="M13 0h11v11H13z"/></svg>Passage</a><button type="button" class="btn send-only" data-start>Send files</button></header>
+<nav class="rail" aria-label="Sections">
+  <a href="#start"><i></i>Start</a><a href="#how"><i></i>How</a><a href="#privacy"><i></i>Privacy</a><a href="#large"><i></i>Large files</a><a href="#app"><i></i>Windows</a>
+</nav>
+<main class="page">
+  <section class="screen hero hashero" id="start">
+    <div class="hero-cols">
+      <div><h1><span>Straight</span> <span>across.</span></h1><p class="lede">Big files go from your computer to theirs, checked piece by piece. Nothing is uploaded to our cloud storage.</p>
+        <p class="muted recv-only" style="margin-top:16px">Sending works from a computer. On this device you can open a link someone sent you.</p>
+        <p class="also"><a class="send-only" href="?receive">Receive with a link</a><a href="#app">Get the Windows app</a></p></div>
+      <div class="drop">
+        <div class="say"><span class="send-only">Drop your files here.</span><span class="recv-only">Got a link? Open it here.</span></div>
+        <button type="button" class="files-b" data-start><span class="send-only">Choose files</span><span class="recv-only">Receive with a link</span></button>
+        <button type="button" class="folder-b send-only" data-start>Choose a folder</button>
+        <div class="red" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="how">
+    <h2>Three moves.</h2>
+    <ol class="stairs">
+      <li><b>Pick files or folders</b>No zipping and no upload.</li>
+      <li><b>Share a private link</b>Send it however you like, then compare a short code.</li>
+      <li><b>They accept and save</b>The files go into a folder they choose.</li>
+    </ol>
+  </section>
+
+  <section class="screen blue" id="privacy">
+    <h2>We don’t store your files.</h2>
+    <div class="who">
+      <div><h3>The other person</h3><p>Gets your files and sees your IP address.</p></div>
+      <div><h3>Our connection server</h3><p>Helps the two devices find each other. Sees network addresses, not file names or contents.</p></div>
+      <div><h3>You</h3><p>The connection is encrypted, but it does not make you anonymous.</p></div>
+    </div>
+  </section>
+
+  <section class="screen" id="large">
+    <h2>Drops happen.</h2>
+    <div class="demo-map" aria-hidden="true"></div>
+    <p class="lede">If the connection drops, it carries on from the last checked piece. If the receiving tab closes, finished files are kept and the unfinished one starts again.</p>
+    <div class="row"><button type="button" class="btn" id="cut" aria-pressed="false">Show a dropped connection</button><span class="muted">An illustration, not a real transfer.</span></div>
+  </section>
+
+  <section class="screen dark" id="app">
+    <h2>Passage for Windows</h2>
+    <p class="lede">Keeps sending in the background and continues after a restart. Recipients need nothing installed.</p>
+    <div class="row"><button type="button" class="btn" disabled>No app to download yet</button></div>
+    <footer><a href="#start">Documentation</a><a href="#privacy">Privacy</a><a href="#large">Compatibility</a><a href="#app">Source code</a></footer>
+  </section>
+</main>
+</div>
+
+<div class="takeover" id="flowbox" role="dialog" aria-modal="true" aria-label="Transfer" hidden>
+  <header><ol class="dots" id="dots" aria-hidden="true"></ol><span id="count" class="muted"></span><button type="button" class="linkish" id="close">Close</button></header>
+  <main><div id="stepbox"></div></main>
+</div>
+<div class="wipe" id="wipe" aria-hidden="true"></div>
+
+<script>
+{{>shared.js}}
+const $=id=>document.getElementById(id);
+const wipe=$('wipe');
+let busy=false;
+/* squares fill in along the diagonal, the content changes underneath, then they clear */
+function mosaic(change){
+  if(reduce.matches){change();return}
+  if(busy){change();return}
+  busy=true;wipe.style.pointerEvents='auto';
+  const size=Math.max(80,Math.ceil(innerWidth/16)),cols=Math.ceil(innerWidth/size),rows=Math.ceil(innerHeight/size);
+  wipe.style.gridTemplate=`repeat(${rows},1fr)/repeat(${cols},1fr)`;
+  wipe.innerHTML=Array.from({length:cols*rows},(_,i)=>`<i style="transition-delay:${((i%cols)+Math.floor(i/cols))*14}ms"></i>`).join('');
+  wipe.offsetWidth;wipe.classList.add('on');
+  const span=(cols+rows)*14+180;
+  setTimeout(()=>{change();wipe.classList.remove('on');setTimeout(()=>{wipe.innerHTML='';wipe.style.pointerEvents='';busy=false},span)},span);
+}
+
+document.querySelectorAll('.page a[href^="#"], .rail a, .top a').forEach(a=>a.addEventListener('click',e=>{
+  const target=document.querySelector(a.getAttribute('href'));e.preventDefault();
+  mosaic(()=>{target.scrollIntoView({behavior:'instant'});target.tabIndex=-1;target.focus({preventScroll:true})});
+}));
+const railLinks=[...document.querySelectorAll('.rail a')];
+const mark=()=>{
+  const mid=innerHeight/2;
+  const now=[...document.querySelectorAll('.screen')].findIndex(s=>{const r=s.getBoundingClientRect();return r.top<=mid&&r.bottom>mid});
+  railLinks.forEach((a,i)=>i===Math.max(0,now)?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current'));
+};
+addEventListener('scroll',mark,{passive:true});mark();
+
+const box=$('flowbox'),stepbox=$('stepbox');
+let opener;
+const show=on=>{box.hidden=!on;$('site').inert=on;document.documentElement.classList.toggle('locked',on);if(!on)opener?.focus({preventScroll:true})};
+const paint=s=>{
+  stepbox.innerHTML=stepHTML(s);
+  $('dots').innerHTML=STEPS.map((_,i)=>`<li class="${i<s.i?'past':i===s.i?'now':''}"></li>`).join('');
+  $('count').textContent=`Step ${s.i+1} of ${STEPS.length}: ${STEPS[s.i].name}`;
+  box.scrollTop=0;focusStep(stepbox);
+};
+const flow=createFlow((s,dir)=>dir?mosaic(()=>{show(true);paint(s)}):paint(s),()=>mosaic(()=>show(false)));
+document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click',()=>{opener=b;flow.start()}));
+$('close').onclick=()=>show(false);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)show(false)});
+
+/* snapping must not pull a keyboard-focused control out of view */
+document.addEventListener('focusin',e=>{
+  if(!box.hidden||!e.target.matches(':focus-visible'))return;
+  requestAnimationFrame(()=>{const r=e.target.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)e.target.scrollIntoView({block:'center',behavior:'instant'})});
+});
+setupGrid($('start'));
+const demo=document.querySelector('.demo-map');
+demo.innerHTML=Array.from({length:200},(_,i)=>`<i class="${i<118?'v':i<122?'r':''}"></i>`).join('');
+$('cut').onclick=e=>{
+  const on=e.target.getAttribute('aria-pressed')!=='true';
+  e.target.setAttribute('aria-pressed',on);e.target.textContent=on?'Show it reconnected':'Show a dropped connection';
+  [...demo.children].slice(118,122).forEach(c=>c.className=on?'h':'r');
+};
+</script>
+</body>
+</html>

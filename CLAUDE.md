@@ -11,7 +11,7 @@ Read `docs/PROJECT_STATE.md`, then what the current stage needs from `docs/`. `d
 - Update `docs/` and refresh the handoff note after each approved stage.
 
 ## Design
-Direction D (`docs/DECISIONS.md`, reference `design-samples/directions.html`). Blue, grey and white lead; red is a small accent only.
+Crossing (`docs/DESIGN_SYSTEM.md`, reference `design-samples/v2-crossing.html`). Pine green leads on mint; circles and capsules. Orange means only "moving now" and never carries text.
 
 ## Honesty
 Never present mock progress as real. Never claim an untested size, browser or security property.

@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-11
+- Crossing chosen; design system rewritten for it.
+- Stage 6 opened with three design samples (Tiles, Crossing, Folio).
 - Stage 5 approved.
 - Stage 5: clickable screen prototype, design system and UX flows; prototype sources moved into the project.
 - Stage 4 approved with D5 to D7.

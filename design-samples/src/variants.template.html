@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Passage: three design samples</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:17px/1.5 system-ui,sans-serif;color:#17181a;background:#fff;padding:clamp(20px,6vw,72px);max-width:980px;margin:0 auto}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.1;margin-bottom:12px}
+ol{list-style:none;margin-top:36px}
+li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:24px;border-top:2px solid #17181a;padding:24px 0}
+li svg{width:96px;height:96px}
+h2{font-size:26px;margin-bottom:6px}
+a{display:inline-flex;align-items:center;min-height:44px;margin-right:20px;font-weight:700;color:#17181a}
+:focus-visible{outline:3px solid #17181a;outline-offset:3px}
+@media (max-width:560px){li{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Three design samples</h1>
+<p>Same product and wording, three different designs. Open each one, scroll it, jump between sections, then start a sample transfer. Nothing reads or sends files.</p>
+<ol>
+  <li><svg viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" fill="#2340dd"/><rect y="64" width="62" height="32" fill="#f3f4f2"/><rect x="66" y="64" width="30" height="32" fill="#d3102f"/></svg>
+    <div><h2>1. Tiles</h2><p>Hard squares in cobalt and grey. The page snaps screen by screen, a mosaic of squares carries you between sections, and sending takes over the whole screen one step at a time.</p><a href="v1-tiles.html">Open Tiles</a><a href="v1-tiles.html?phone">Phone role (receiving)</a></div></li>
+  <li><svg viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" fill="#e8f2ed"/><circle cx="36" cy="48" r="30" fill="#0a6e52"/><circle cx="74" cy="48" r="16" fill="#e4590a"/></svg>
+    <div><h2>2. Crossing</h2><p>Circles and capsules in pine green, mint and orange. Scrolling travels sideways along a route, and sending shows your side and theirs together. Sideways travel needs a mouse and a window at least 900 by 640.</p><a href="v2-crossing.html">Open Crossing</a><a href="v2-crossing.html?phone">Phone role (receiving)</a></div></li>
+  <li><svg viewBox="0 0 96 96" aria-hidden="true"><path fill="#6d1d55" d="M0 0h70l26 26v70H0z"/><path fill="#ffd75e" d="M0 32h96v64H0z"/><path fill="#f9c9d2" d="M0 64h96v32H0z"/></svg>
+    <div><h2>3. Folio</h2><p>Folded paper in plum, butter and rose, with a serif headline. Sections stack like sheets and their tabs stay in reach, and sending writes a record that grows in place.</p><a href="v3-folio.html">Open Folio</a><a href="v3-folio.html?phone">Phone role (receiving)</a></div></li>
+</ol>
+</main>
+</body>
+</html>

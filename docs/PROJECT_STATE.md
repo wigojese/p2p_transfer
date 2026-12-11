@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 6 (scaffold and design system), started with a design choice.
+**Current stage:** 6 (scaffold and design system), design chosen (Crossing), scaffold in progress.
 
 | Stage | Status |
 |---|---|
@@ -12,12 +12,12 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 3 Proofs of concept | Approved |
 | 4 Threat model and architecture | Approved |
 | 5 UX and visual direction | Approved |
-| 6 Scaffold and design system | In progress: design variants |
+| 6 Scaffold and design system | In progress: Crossing chosen |
 | All others | Not started |
 
 **Implementation:** no product code. Design prototype, and throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** build three design variants for the user to choose, then scaffold.
+**Next action:** scaffold the project (Stage 6), then ask for approval.
 
 **Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 
