@@ -1,9 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { media } from '../test/setup';
 import { setupHeroGrid } from './heroGrid';
 import { Landing } from './Landing';
-import { describeDrop, formatSize } from './selection';
 
 const FINE = '(any-pointer: fine)';
 const REDUCE = '(prefers-reduced-motion: reduce)';
@@ -70,34 +69,23 @@ describe('hero grid', () => {
 });
 
 describe('choosing files', () => {
-  it('says what was picked and that nothing was sent', () => {
-    render(<Landing headingRef={null} />);
+  it('hands over what was picked', () => {
+    const onPick = vi.fn();
+    render(<Landing onPick={onPick} />);
     const input = document.querySelector<HTMLInputElement>('input[multiple]')!;
-    const files = [new File(['a'.repeat(1536)], 'one.txt'), new File(['b'], '<img src=x>.txt')];
-    fireEvent.change(input, { target: { files } });
-    expect(screen.getByRole('status').textContent).toBe('2 files, 1.5 KB');
-    expect(screen.getByText(/Nothing has left this computer/)).toBeTruthy();
-    expect(document.querySelector('img')).toBeNull();
+    fireEvent.change(input, { target: { files: [new File(['a'], 'one.txt')] } });
+    expect(onPick.mock.calls[0]![0]).toMatchObject([{ name: 'one.txt', size: 1 }]);
   });
 
   it('offers a folder picker as well', () => {
-    render(<Landing headingRef={null} />);
+    render(<Landing onPick={() => {}} />);
     expect(screen.getByRole('button', { name: 'Choose a folder' })).toBeTruthy();
     expect(document.querySelector('input[webkitdirectory]')).toBeTruthy();
   });
 
-  it('claims no size for a dropped folder', () => {
-    const folder = { webkitGetAsEntry: () => ({ isDirectory: true }) };
-    const file = { webkitGetAsEntry: () => ({ isDirectory: false }) };
-    const data = { items: [folder, file], files: [{}, {}] } as unknown as DataTransfer;
-    expect(describeDrop(data)).toBe('1 folder and 1 file');
-    expect(formatSize(0)).toBe('0 bytes');
-    expect(formatSize(300 * 1024 ** 3)).toBe('300.0 GB');
-  });
-
   it('offers receiving instead on a touch-only device', () => {
     media.delete(FINE);
-    render(<Landing headingRef={null} />);
+    render(<Landing onPick={() => {}} />);
     expect(screen.queryByRole('button', { name: 'Choose files' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Send files' })).toBeNull();
     expect(screen.getAllByRole('link', { name: 'Receive with a link' })).not.toHaveLength(0);

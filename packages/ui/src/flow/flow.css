@@ -1,0 +1,431 @@
+/* Product screens: your side, the link, and their side. */
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-2) clamp(12px, 3vw, 40px) var(--space-12);
+}
+.flow-stops {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.flow-stops li {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--capsule);
+  font-size: 14px;
+  color: var(--muted);
+}
+.flow-stops li[data-past] {
+  background: var(--soft);
+  border-color: var(--soft);
+  color: var(--ink);
+}
+.flow-stops li[aria-current] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-lead);
+}
+.flow-sample {
+  padding: var(--space-3) var(--space-6);
+  border: 2px dashed var(--ink);
+  border-radius: var(--space-6);
+}
+
+.flow-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) 56px minmax(0, 1fr);
+  min-height: min(60vh, 560px);
+}
+.flow-mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: clamp(20px, 4vw, 48px);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+  view-transition-name: mine;
+}
+.flow-mine h1 {
+  font-size: clamp(32px, 4.4vw, 56px);
+  max-width: 100%;
+}
+.flow-link {
+  align-self: center;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, var(--edge) 0 8px, transparent 8px 16px);
+}
+.flow-link[data-linked] {
+  background: var(--lead);
+}
+.flow-theirs {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  aspect-ratio: 1;
+  padding: 12%;
+  border-radius: 50%;
+  background: var(--soft);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.flow-theirs strong {
+  font-size: clamp(22px, 2.6vw, 38px);
+  font-weight: 800;
+  line-height: 1.05;
+}
+.flow-theirs span {
+  font-size: 14px;
+  max-width: 26ch;
+}
+
+.muted {
+  color: var(--muted);
+}
+.flow-lede {
+  font-size: 19px;
+  max-width: 52ch;
+}
+.flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.flow-text-button {
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  text-decoration: underline;
+}
+.flow-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-lead);
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.flow-disc {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: min(100%, 400px);
+  aspect-ratio: 1;
+  padding: var(--space-8);
+  border-radius: 50%;
+  background: var(--lead);
+  color: var(--on-lead);
+  text-align: center;
+  outline: 2px dashed var(--edge);
+  outline-offset: 12px;
+}
+.flow-disc[data-dragging] {
+  outline: 4px solid var(--lead);
+}
+.flow-disc p {
+  font-size: clamp(22px, 3vw, 32px);
+  font-weight: 800;
+  line-height: 1.1;
+  max-width: 12ch;
+}
+.flow-disc .button {
+  border-color: var(--on-lead);
+  color: var(--on-lead);
+}
+.flow-disc .button-primary {
+  background: var(--on-lead);
+  color: var(--lead);
+}
+.flow-disc :focus-visible {
+  outline-color: var(--on-lead);
+}
+
+.flow-files {
+  align-self: stretch;
+}
+.flow-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.flow-files > li > :first-child {
+  flex: 1 1 14ch;
+  min-width: 0;
+}
+.flow-files .name {
+  overflow-wrap: anywhere;
+}
+.flow-files summary {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  align-content: center;
+  align-items: baseline;
+  min-height: 44px;
+  cursor: pointer;
+}
+.flow-files summary::before {
+  content: '+';
+  grid-row: span 2;
+  font-weight: 800;
+}
+.flow-files details[open] summary::before {
+  content: '−';
+}
+.flow-files details ul {
+  max-height: 240px;
+  overflow-y: auto;
+  padding-left: var(--space-6);
+  font-size: 14px;
+}
+.flow-files details li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.flow-files .kind {
+  color: var(--muted);
+  font-size: 14px;
+}
+.flow-files .size,
+.flow-total {
+  font-variant-numeric: tabular-nums;
+}
+.flow-total {
+  font-weight: 800;
+}
+
+.flow-field {
+  display: grid;
+  gap: var(--space-1);
+  width: min(100%, 520px);
+  font-weight: 600;
+}
+.flow-field input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--edge);
+  border-radius: var(--capsule);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.flow-field input[aria-invalid='true'] {
+  border: 2px solid var(--ink);
+}
+.flow-check {
+  display: flex;
+  gap: var(--space-3);
+  max-width: 600px;
+}
+.flow-check input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  accent-color: var(--lead);
+}
+.flow-check b,
+.flow-check span {
+  display: block;
+}
+.flow-code {
+  font-size: clamp(48px, 11vw, 112px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.flow-big {
+  font-size: clamp(40px, 7vw, 80px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+.flow-mine .progress-map {
+  align-self: stretch;
+}
+.flow-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: 14px;
+}
+.flow-key span::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--rule);
+}
+.flow-key [data-cell='checked']::before {
+  background: var(--lead);
+}
+.flow-key [data-cell='moving']::before {
+  background: var(--move);
+}
+.flow-key [data-cell='held']::before {
+  background: var(--panel);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.flow-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-3);
+  align-self: stretch;
+}
+.flow-stats dt {
+  font-size: 14px;
+  color: var(--muted);
+}
+.flow-stats dd {
+  font-size: 19px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.flow-connection summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+.flow-connection p {
+  max-width: 52ch;
+}
+
+.flow-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: var(--space-8);
+  border: 2px solid var(--ink);
+  border-radius: 28px;
+  color: var(--ink);
+}
+.flow-dialog::backdrop {
+  background: rgb(13 42 34 / 55%);
+}
+.flow-dialog h2 {
+  font-size: 28px;
+  line-height: 1.1;
+}
+.flow-dialog p {
+  margin: var(--space-3) 0 var(--space-6);
+}
+
+.flow-controls {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border: 2px dashed var(--edge);
+  border-radius: 28px;
+  font-size: 14px;
+}
+.flow-controls div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.flow-controls .button {
+  font-size: 14px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .flow-sides {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .flow-mine {
+    border-radius: 28px;
+  }
+  .flow-link {
+    justify-self: center;
+    width: 6px;
+    height: 32px;
+    background: repeating-linear-gradient(180deg, var(--edge) 0 8px, transparent 8px 16px);
+  }
+  .flow-theirs {
+    aspect-ratio: auto;
+    padding: var(--space-6) var(--space-8);
+    border-radius: 999px;
+  }
+}
+
+/* Steps slide sideways: forward to the left, back to the right. */
+::view-transition-old(mine),
+::view-transition-new(mine) {
+  animation-duration: 0.45s;
+  animation-timing-function: cubic-bezier(0.7, 0, 0.2, 1);
+}
+::view-transition-old(mine) {
+  animation-name: to-left;
+}
+::view-transition-new(mine) {
+  animation-name: from-right;
+}
+[data-slide='back']::view-transition-old(mine) {
+  animation-name: to-right;
+}
+[data-slide='back']::view-transition-new(mine) {
+  animation-name: from-left;
+}
+@keyframes to-left {
+  to {
+    transform: translateX(-40%);
+    opacity: 0;
+  }
+}
+@keyframes from-right {
+  from {
+    transform: translateX(40%);
+    opacity: 0;
+  }
+}
+@keyframes to-right {
+  to {
+    transform: translateX(40%);
+    opacity: 0;
+  }
+}
+@keyframes from-left {
+  from {
+    transform: translateX(-40%);
+    opacity: 0;
+  }
+}

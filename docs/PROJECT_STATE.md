@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 8 (sending and receiving interface), in progress.
+**Current stage:** 9 (signaling and connection infrastructure), in progress.
 
 | Stage | Status |
 |---|---|
@@ -14,12 +14,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 5 UX and visual direction | Approved |
 | 6 Scaffold and design system | Approved (Crossing) |
 | 7 Landing page and hero | Approved |
-| 8 Sending and receiving interface | In progress |
+| 8 Sending and receiving interface | Approved |
+| 9 Signaling and connection | In progress |
 | All others | Not started |
 
-**Implementation:** landing page, shared components and a desktop shell; the other web pages are placeholders; no transfer code. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
+**Implementation:** landing page, sending and receiving screens (sample data after the file list), information pages and a desktop window with the sending screens; no transfer code. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** build Stage 8.
+**Next action:** build Stage 9.
 
 **Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 

@@ -44,7 +44,7 @@ Bricolage Grotesque (OFL, self-hosted), weights 200 to 800. Headlines 800 with t
 - Sideways travel only with a fine pointer, at least 900×640, motion allowed, **and every panel fitting the window**; otherwise ordinary vertical scrolling. Panel sizes are capped by window height.
 - A route bar shows the sections; the dot sits on each stop and travels between them.
 - Keyboard focus brings its panel into view. Only `:focus-visible`: scrolling on mouse press loses the click.
-- Product steps slide sideways (View Transitions), instantly where unsupported or with reduced motion.
+- Product steps slide sideways (View Transitions, `packages/ui/src/flow/`), instantly where unsupported or with reduced motion.
 - Hero grid as Part 8 of the instruction, except the hover colour.
 
 ## Words

@@ -1,9 +1,9 @@
 import { Button, Logo } from '@passage/ui';
-import { useEffect, useRef, useState, type ChangeEvent, type Ref } from 'react';
+import { usePickers, type Item } from '@passage/ui/flow';
+import { useEffect, useRef } from 'react';
 import { Link } from '../router';
 import { setupHeroGrid } from './heroGrid';
 import './landing.css';
-import { describeDrop, describeFiles, describeFolder } from './selection';
 import { setupSideways } from './sideways';
 import { useCanSend } from './useCanSend';
 
@@ -15,14 +15,11 @@ const SECTIONS = [
   ['app', 'Windows app'],
 ] as const;
 
-export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> }) {
+export function Landing({ onPick }: { onPick: (items: Item[]) => void }) {
   const canSend = useCanSend();
-  const [picked, setPicked] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const { dragging, message, chooseFiles, chooseFolder, inputs } = usePickers(onPick, canSend);
   const root = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
   const relayout = useRef(() => {});
 
   useEffect(() => setupHeroGrid(hero.current!), []);
@@ -34,44 +31,7 @@ export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> })
   }, []);
 
   // New words can change whether a section still fits the window.
-  useEffect(() => relayout.current(), [picked, canSend]);
-
-  useEffect(() => {
-    folderInput.current?.setAttribute('webkitdirectory', '');
-  }, [canSend]);
-
-  // A file dropped anywhere is taken, so a near miss never makes the browser open it.
-  useEffect(() => {
-    const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files');
-    const over = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
-      event.preventDefault();
-      setDragging(canSend);
-    };
-    const leave = (event: DragEvent) => {
-      if (!event.relatedTarget) setDragging(false);
-    };
-    const drop = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
-      event.preventDefault();
-      setDragging(false);
-      if (canSend) setPicked(describeDrop(event.dataTransfer!));
-    };
-    window.addEventListener('dragover', over);
-    window.addEventListener('dragleave', leave);
-    window.addEventListener('drop', drop);
-    return () => {
-      window.removeEventListener('dragover', over);
-      window.removeEventListener('dragleave', leave);
-      window.removeEventListener('drop', drop);
-    };
-  }, [canSend]);
-
-  const take = (describe: (files: File[]) => string) => (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])];
-    if (files.length) setPicked(describe(files));
-    event.target.value = '';
-  };
+  useEffect(() => relayout.current(), [message, canSend]);
 
   return (
     <div className="landing" ref={root}>
@@ -85,7 +45,7 @@ export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> })
           <a href="#app">Windows app</a>
         </nav>
         {canSend ? (
-          <Button onClick={() => fileInput.current?.click()}>Send files</Button>
+          <Button onClick={chooseFiles}>Send files</Button>
         ) : (
           <Link to="/r" className="button">
             Receive
@@ -99,7 +59,7 @@ export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> })
             <section className="panel hero" id="start" tabIndex={-1} ref={hero} aria-label="Start">
               <div className="hero-cols">
                 <div className="hero-intro">
-                  <h1 ref={headingRef} tabIndex={-1}>
+                  <h1 tabIndex={-1}>
                     <span>Straight</span> <span>across.</span>
                   </h1>
                   <p className="lede">
@@ -109,19 +69,14 @@ export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> })
                 </div>
                 <div className="disc" data-dragging={dragging || undefined}>
                   <p className="disc-title" role="status">
-                    {!canSend ? 'Got a link?' : (picked ?? 'Drop your files here.')}
+                    {!canSend ? 'Got a link?' : (message ?? 'Drop your files here.')}
                   </p>
                   {canSend ? (
                     <>
-                      {picked && (
-                        <p className="disc-note">
-                          Sending isn’t built yet. Nothing has left this computer.
-                        </p>
-                      )}
-                      <Button className="disc-main" onClick={() => fileInput.current?.click()}>
+                      <Button className="disc-main" onClick={chooseFiles}>
                         Choose files
                       </Button>
-                      <Button className="disc-other" onClick={() => folderInput.current?.click()}>
+                      <Button className="disc-other" onClick={chooseFolder}>
                         Choose a folder
                       </Button>
                     </>
@@ -234,6 +189,7 @@ export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> })
                 <nav aria-label="Footer">
                   <a href="#how">How it works</a>
                   <Link to="/privacy">Privacy details</Link>
+                  <Link to="/compatibility">Compatibility</Link>
                   <Link to="/r">Receive with a link</Link>
                 </nav>
               </footer>
@@ -256,12 +212,7 @@ export function Landing({ headingRef }: { headingRef: Ref<HTMLHeadingElement> })
         </ol>
       </nav>
 
-      {canSend && (
-        <>
-          <input ref={fileInput} type="file" multiple hidden onChange={take(describeFiles)} />
-          <input ref={folderInput} type="file" hidden onChange={take(describeFolder)} />
-        </>
-      )}
+      {inputs}
     </div>
   );
 }

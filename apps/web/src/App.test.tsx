@@ -13,7 +13,7 @@ const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 describe('routes', () => {
   it('leaves the secret part of a receive link untouched and unshown', () => {
     open('/r#1.sample-room.sample-secret');
-    expect(title()).toBe('Receive');
+    expect(title()).toBe('Open this link in Chrome or Edge');
     expect(window.location.hash).toBe('#1.sample-room.sample-secret');
     expect(document.body.innerHTML).not.toContain('sample-secret');
   });
@@ -24,7 +24,7 @@ describe('routes', () => {
       fireEvent.click(screen.getByRole('link', { name: 'Privacy details' }));
     });
     expect(window.location.pathname).toBe('/privacy');
-    expect(title()).toBe('Privacy');
+    expect(title()).toBe('Who can see what');
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 

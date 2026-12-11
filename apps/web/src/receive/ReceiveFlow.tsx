@@ -1,0 +1,474 @@
+import { Button } from '@passage/ui';
+import {
+  Actions,
+  Confirm,
+  Connection,
+  CopyButton,
+  FileList,
+  formatSize,
+  Frame,
+  Problem,
+  SAMPLE_CODE,
+  SAMPLE_ITEMS,
+  SAMPLE_TOTAL,
+  SampleControls,
+  SampleProgress,
+  useSlidingReducer,
+  type Control,
+} from '@passage/ui/flow';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useCanSend } from '../landing/useCanSend';
+import { Link } from '../router';
+import {
+  isInvitation,
+  receiveReducer,
+  START,
+  type Ended,
+  type ReceiveEvent,
+  type ReceiveState,
+} from './receive';
+
+// Large files can only be saved where the page may write straight into a folder.
+const canSaveToDisk = () => 'showDirectoryPicker' in window;
+
+/** What to show for the address the person arrived with. The secret stays in the address. */
+function arrival(): ReceiveState {
+  if (!window.location.hash) return START;
+  return { ...START, step: canSaveToDisk() ? 'open' : 'unsupported' };
+}
+
+const STEPS = ['Open', 'Code', 'Review', 'Folder', 'Transfer', 'Done'];
+const AT: Record<ReceiveState['step'], number> = {
+  paste: 0,
+  unsupported: 0,
+  open: 0,
+  connecting: 0,
+  code: 1,
+  review: 2,
+  folder: 3,
+  transfer: 4,
+  done: 5,
+};
+
+const THEIRS: Record<ReceiveState['step'], [string, string]> = {
+  paste: ['Waiting', 'Open the link they sent you.'],
+  unsupported: ['Waiting', 'Nothing has connected yet.'],
+  open: ['Waiting', 'Nothing has connected yet.'],
+  connecting: ['Answering', 'Their computer must be on and Passage open.'],
+  code: [SAMPLE_CODE, 'They compare it with what you tell them.'],
+  review: ['Approved', 'Waiting for you to accept.'],
+  folder: ['Ready', 'Sending starts when you do.'],
+  transfer: ['Sending', 'Their computer stays on until it finishes.'],
+  done: ['Finished', 'They have been told it is saved.'],
+};
+
+const ENDED: Record<Ended, { title: string; happened: string; safe: string }> = {
+  offline: {
+    title: 'The sender isn’t connected',
+    happened:
+      'Their computer is off, Passage is closed, or the link has already ended. We can’t tell which.',
+    safe: 'Nothing was saved. Ask them to open Passage, then try again.',
+  },
+  nodirect: {
+    title: 'A direct connection isn’t possible here',
+    happened:
+      'One of the two networks blocks it. This is common on work, school and some mobile networks.',
+    safe: 'Nothing was saved. Try another network on either side, such as home Wi-Fi. Passage does not route files through a relay.',
+  },
+  expired: {
+    title: 'This link has expired',
+    happened: 'It was not accepted within 24 hours.',
+    safe: 'Nothing was saved. Ask the sender for a new link.',
+  },
+  revoked: {
+    title: 'The sender withdrew this link',
+    happened: 'It no longer gives access.',
+    safe: 'Anything already saved stays with you.',
+  },
+  inuse: {
+    title: 'This link is already in use',
+    happened: 'Another browser accepted it first.',
+    safe: 'Tell the sender. If it wasn’t you, they should revoke it.',
+  },
+  refused: {
+    title: 'The sender didn’t approve',
+    happened: 'No files were sent to you.',
+    safe: 'If you were expecting them, ask the sender for a new link.',
+  },
+  declined: {
+    title: 'You declined',
+    happened: 'The sender has been told, and nothing more will arrive.',
+    safe: 'Files already saved stay in your folder.',
+  },
+  cancelled: {
+    title: 'Transfer cancelled',
+    happened: 'The sender has been told, and nothing more will arrive.',
+    safe: 'The saved file stays in your folder. The unfinished one is discarded.',
+  },
+};
+
+export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
+  const [state, dispatch] = useSlidingReducer(receiveReducer, initial ?? arrival());
+  const { step, mode, ended } = state;
+  const [link, setLink] = useState('');
+  const [badLink, setBadLink] = useState(false);
+  // The same device test as for sending: a phone is told to use a computer, not another browser.
+  const computer = useCanSend();
+  const send = (type: ReceiveEvent['type']) => () => dispatch({ type });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!isInvitation(link)) return setBadLink(true);
+    setLink('');
+    dispatch({ type: canSaveToDisk() ? 'linkRead' : 'unsupported' });
+  };
+
+  const [theirHead, theirText] = ended ? ['Closed', 'The connection has ended.'] : THEIRS[step];
+  const show = (title: string, body: ReactNode, controls: Control[] = [], announce?: string) => (
+    <Frame
+      steps={STEPS}
+      at={AT[step]}
+      linked={
+        !ended &&
+        (step === 'code' ||
+          step === 'review' ||
+          step === 'folder' ||
+          step === 'done' ||
+          (step === 'transfer' && mode !== 'lost' && mode !== 'return'))
+      }
+      theirs={{ who: 'The sender’s side', head: theirHead, text: theirText }}
+      screen={ended ?? step}
+      sample={step !== 'paste' && step !== 'unsupported'}
+      title={title}
+      announce={announce}
+      controls={<SampleControls controls={controls} />}
+    >
+      {body}
+      {state.confirm && (
+        <Confirm
+          title="Cancel this transfer?"
+          text="The 1 saved file stays in your folder. The unfinished file is discarded."
+          keep="Keep receiving"
+          go="Cancel transfer"
+          onKeep={send('keep')}
+          onGo={send('confirmed')}
+        />
+      )}
+    </Frame>
+  );
+
+  if (ended) {
+    const { title, happened, safe } = ENDED[ended];
+    return show(
+      title,
+      <>
+        <Problem happened={happened} safe={safe} />
+        <Actions>
+          {(ended === 'offline' || ended === 'nodirect') && (
+            <Button primary onClick={send('retry')}>
+              Try again
+            </Button>
+          )}
+          <Link to="/">Back to the start</Link>
+        </Actions>
+      </>,
+    );
+  }
+
+  switch (step) {
+    case 'paste':
+      return show(
+        'Receive with a link',
+        <form onSubmit={submit} noValidate className="paste">
+          <label className="flow-field">
+            Paste the link you were sent
+            <input
+              type="url"
+              autoComplete="off"
+              spellCheck={false}
+              value={link}
+              aria-invalid={badLink}
+              aria-describedby="link-help"
+              onChange={(event) => {
+                setLink(event.target.value);
+                setBadLink(false);
+              }}
+            />
+          </label>
+          <p id="link-help" className={badLink ? '' : 'muted'} role="status">
+            {badLink
+              ? 'That isn’t a complete link. Copy the whole address from the message, including everything after #.'
+              : 'The link is checked on this page. The part after # is not sent to our server.'}
+          </p>
+          <Actions>
+            <Button primary type="submit">
+              Continue
+            </Button>
+          </Actions>
+        </form>,
+        [['Open a sample link', send(canSaveToDisk() ? 'linkRead' : 'unsupported')]],
+      );
+    case 'unsupported':
+      return show(
+        computer ? 'Open this link in Chrome or Edge' : 'Open this link on a computer',
+        <>
+          <Problem
+            happened="This browser can’t save large files straight to your disk, so receiving here isn’t offered."
+            safe="Nothing has connected. Copy the link and open it in Chrome or Edge on a computer."
+          />
+          <Actions>
+            {window.location.hash && (
+              <CopyButton
+                text={window.location.href}
+                failed="Couldn’t copy. Copy the address from the address bar."
+              />
+            )}
+            <Link to="/compatibility">Which browsers work</Link>
+          </Actions>
+        </>,
+        [['Show the next screens anyway', send('continueAnyway')]],
+      );
+    case 'open':
+      return show(
+        'Someone wants to send you files',
+        <>
+          <p className="flow-lede">
+            Press Connect to reach their computer. You will see what it is before anything is saved.
+          </p>
+          <p className="muted">
+            Connecting shows them your IP address. Only continue if you were expecting this.
+          </p>
+          <Actions>
+            <Button primary onClick={send('connect')}>
+              Connect
+            </Button>
+            <Link to="/privacy">Privacy and connection details</Link>
+          </Actions>
+        </>,
+      );
+    case 'connecting':
+      return show(
+        'Reaching their computer',
+        <>
+          <p className="flow-lede">Connecting directly…</p>
+          <Actions>
+            <Button onClick={send('cancelConnect')}>Cancel</Button>
+          </Actions>
+        </>,
+        [
+          ['Sender asks to approve you', send('needsApproval')],
+          ['Connected, no approval needed', send('approved')],
+          ['Sender not there', send('offline')],
+          ['Networks block it', send('noDirect')],
+          ['Link expired', send('expired')],
+          ['Link revoked', send('revoked')],
+          ['Link in use', send('inUse')],
+        ],
+      );
+    case 'code':
+      return show(
+        'Read this code to the sender',
+        <>
+          <p className="flow-code">{SAMPLE_CODE}</p>
+          <p className="flow-lede">Waiting for them to approve…</p>
+          <p className="muted">
+            Say it by phone or in person. Nothing about the files is shown until they approve.
+          </p>
+        </>,
+        [
+          ['They approve', send('approved')],
+          ['They refuse', send('refused')],
+        ],
+      );
+    case 'review':
+      return show(
+        `Nino wants to send you ${formatSize(SAMPLE_TOTAL)}`,
+        <>
+          <p className="muted">“Nino” is a name the sender typed. It is not verified.</p>
+          <FileList items={SAMPLE_ITEMS} />
+          <p className="muted">
+            You need {formatSize(SAMPLE_TOTAL)} of free space. A transfer this size can take hours.
+            Only open files from someone you trust: some kinds can run programs.
+          </p>
+          <Connection up />
+          <Actions>
+            <Button primary onClick={send('accept')}>
+              Accept
+            </Button>
+            <Button onClick={send('decline')}>Decline</Button>
+          </Actions>
+        </>,
+      );
+    case 'folder':
+      return show(
+        'Where should it go?',
+        state.folderChosen ? (
+          <>
+            <p className="flow-lede">Saving into the folder “Footage”.</p>
+            <p className="muted">
+              Delivery notes.pdf is already there, so the new one is saved as Delivery notes
+              (2).pdf. Nothing is overwritten.
+            </p>
+            <Actions>
+              <Button primary onClick={send('startReceiving')}>
+                Start receiving
+              </Button>
+              <Button onClick={send('chooseFolder')}>Choose another folder</Button>
+            </Actions>
+          </>
+        ) : (
+          <>
+            <p className="flow-lede">
+              Pick a folder with enough space. Your browser will ask you to let this page save into
+              it.
+            </p>
+            <p className="muted">In this sample no folder is opened and no permission is asked.</p>
+            <Actions>
+              <Button primary onClick={send('chooseFolder')}>
+                Choose a folder
+              </Button>
+            </Actions>
+          </>
+        ),
+      );
+    case 'done':
+      return show(
+        'Saved to “Footage”',
+        <>
+          <p className="flow-big">{formatSize(SAMPLE_TOTAL)}</p>
+          <p className="flow-lede">
+            {state.skipped
+              ? 'Stills.zip was not saved. The others are checked and saved.'
+              : 'Checked and saved. You can close this tab.'}
+          </p>
+          <FileList
+            items={SAMPLE_ITEMS}
+            status={(item) => (state.skipped && item.name === 'Stills.zip' ? 'Not saved' : 'Saved')}
+          />
+          <p className="muted">
+            Checked means each piece matched what the sender sent. It does not mean the files are
+            safe to open.
+          </p>
+          <Actions>
+            <Link to="/">Back to the start</Link>
+          </Actions>
+        </>,
+      );
+    case 'transfer':
+      break;
+  }
+
+  if (mode === 'finishing') {
+    return show(
+      'Saving to your folder',
+      <>
+        <p className="flow-lede">
+          All data has arrived and passed its checks. Your browser is finishing the files, which can
+          take a while and can’t be measured.
+        </p>
+        <p>
+          <b>Don’t close this tab yet.</b> Files are only saved once this finishes.
+        </p>
+      </>,
+      [['Saving finishes', send('saved')]],
+      'Saving to your folder. Don’t close this tab yet.',
+    );
+  }
+
+  if (mode === 'disk' || mode === 'permission' || mode === 'corrupt' || mode === 'return') {
+    const problem = {
+      disk: {
+        title: 'Not enough space on this drive',
+        happened: 'Reception master.mov needs 96.0 GB and the drive has 40 GB free.',
+        safe: 'The saved file is safe. Free up space and continue; the unfinished file starts again.',
+        actions: [
+          ['I freed space, continue', send('spaceFreed')],
+          ['Choose another drive', send('anotherDrive')],
+        ],
+      },
+      permission: {
+        title: 'Can’t reach your folder',
+        happened: 'The drive was removed, or the page no longer has permission to “Footage”.',
+        safe: 'Saved files stay where they are. Reconnect the drive, then allow access again.',
+        actions: [['Allow access', send('allowAccess')]],
+      },
+      corrupt: {
+        title: 'A file didn’t pass its check',
+        happened: 'Stills.zip kept arriving damaged, so it was not saved.',
+        safe: 'The other files are unaffected.',
+        actions: [
+          ['Try this file again', send('retryFile')],
+          ['Finish without it', send('finishWithout')],
+        ],
+      },
+      return: {
+        title: 'Pick up where you left off',
+        happened:
+          '1 file is saved. Reception master.mov was not finished and starts again from the beginning.',
+        safe: 'A leftover file ending in .crswap may be in your folder. Your browser made it, and you can delete it.',
+        actions: [
+          ['Allow folder and continue', send('allowAccess')],
+          ['Stop here', send('decline')],
+        ],
+      },
+    }[mode];
+    return show(
+      problem.title,
+      <>
+        <Problem happened={problem.happened} safe={problem.safe} />
+        <Actions>
+          {(problem.actions as Control[]).map(([label, act], i) => (
+            <Button key={label} primary={i === 0} onClick={act}>
+              {label}
+            </Button>
+          ))}
+        </Actions>
+      </>,
+      [],
+      problem.title,
+    );
+  }
+
+  const title = { moving: 'Receiving', paused: 'Paused', lost: 'Connection interrupted' }[mode];
+  const explain = {
+    moving: 'Keep this tab open. If it closes, the unfinished file starts again.',
+    paused: 'Nothing is lost while both sides stay open.',
+    lost: 'Reconnecting. It continues from the last saved piece.',
+  }[mode];
+  const controls: Control[] =
+    mode === 'moving'
+      ? [
+          ['Connection drops', send('connectionLost')],
+          ['Disk fills up', send('diskFull')],
+          ['Folder is lost', send('folderLost')],
+          ['A check fails', send('checkFailed')],
+          ['Tab was closed and reopened', send('reopened')],
+          ['All data arrives', send('allReceived')],
+        ]
+      : mode === 'lost'
+        ? [['Connection returns', send('connectionRestored')]]
+        : [];
+
+  return show(
+    title,
+    <>
+      <p>{explain}</p>
+      <SampleProgress held={mode !== 'moving'} sender={false} />
+      <Connection up={mode !== 'lost'} />
+      <Actions>
+        {/* One button, so focus stays on it as its label changes. */}
+        {mode !== 'lost' && (
+          <Button
+            primary={mode === 'paused'}
+            onClick={send(mode === 'paused' ? 'resume' : 'pause')}
+          >
+            {mode === 'paused' ? 'Resume' : 'Pause'}
+          </Button>
+        )}
+        <Button onClick={send('ask')}>Cancel transfer</Button>
+      </Actions>
+    </>,
+    controls,
+    `${title}. ${explain}`,
+  );
+}

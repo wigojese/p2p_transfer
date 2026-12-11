@@ -1,37 +1,99 @@
 import { Logo } from '@passage/ui';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { SendFlow, startWith, type Item } from '@passage/ui/flow';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Landing } from './landing/Landing';
-import { Link, usePath } from './router';
+import { useCanSend } from './landing/useCanSend';
+import { Compatibility, Download, Privacy } from './pages';
+import { ReceiveFlow } from './receive/ReceiveFlow';
+import { Link, navigate, usePath } from './router';
 
 // Development only: the build leaves this out.
 const Preview = import.meta.env.DEV ? lazy(() => import('./Preview')) : null;
 
-const PAGES: Record<string, { title: string; note: string }> = {
-  '/r': { title: 'Receive', note: 'The receiving screens are built in Stage 8.' },
-  '/privacy': { title: 'Privacy', note: 'This page is not written yet.' },
-  '/download': { title: 'Windows app', note: 'There is no app to download yet.' },
+const TITLES: Record<string, string> = {
+  '/': 'Send big files straight across',
+  '/send': 'Send files',
+  '/r': 'Receive',
+  '/privacy': 'Privacy',
+  '/download': 'Windows app',
+  '/compatibility': 'What works where',
 };
 
-const HOME = { title: 'Send big files straight across', note: '' };
-const NOT_FOUND = { title: 'Page not found', note: 'Check the address.' };
+const NAV = [
+  ['/send', 'Send'],
+  ['/r', 'Receive'],
+  ['/privacy', 'Privacy'],
+  ['/download', 'Windows app'],
+] as const;
+
+/** Sending is offered by device, never by window width. */
+function Send({ items, onTaken }: { items: Item[]; onTaken: () => void }) {
+  const canSend = useCanSend();
+  // The screens keep their own copy, so a later visit starts empty.
+  useEffect(() => onTaken(), [onTaken]);
+  if (canSend) {
+    return (
+      <SendFlow
+        platform="web"
+        initial={startWith(items)}
+        appLink={<Link to="/download">the Windows app</Link>}
+      />
+    );
+  }
+  return (
+    <div className="site-main">
+      <h1 tabIndex={-1}>Sending needs a computer</h1>
+      <p>On this device you can open a link someone sent you.</p>
+      <Link to="/r" className="button">
+        Receive with a link
+      </Link>
+    </div>
+  );
+}
 
 export function App() {
   const path = usePath();
-  const page = path === '/' ? HOME : (PAGES[path] ?? NOT_FOUND);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const title = TITLES[path] ?? 'Page not found';
+  // Files chosen on the landing page, held only in memory.
+  const [chosen, setChosen] = useState<Item[]>([]);
   const previous = useRef(path);
+  const forget = useCallback(() => setChosen([]), []);
+
+  // A file dropped where nothing takes it must not make the browser open it and leave.
+  useEffect(() => {
+    const keep = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    };
+    window.addEventListener('dragover', keep);
+    window.addEventListener('drop', keep);
+    return () => {
+      window.removeEventListener('dragover', keep);
+      window.removeEventListener('drop', keep);
+    };
+  }, []);
 
   useEffect(() => {
-    document.title = `${page.title} | Passage`;
+    document.title = `${title} | Passage`;
     // After moving between pages, take keyboard and screen reader users along.
     if (previous.current !== path) {
       window.scrollTo(0, 0);
-      heading.current?.focus({ preventScroll: true });
+      document.querySelector('h1')?.focus({ preventScroll: true });
     }
     previous.current = path;
-  }, [path, page.title]);
+  }, [path, title]);
 
-  if (path === '/') return <Landing headingRef={heading} />;
+  if (path === '/') {
+    return (
+      <Landing
+        onPick={(items) => {
+          setChosen(items);
+          navigate('/send');
+        }}
+      />
+    );
+  }
+
+  const page = (content: ReactNode) => <main className="site-main">{content}</main>;
 
   return (
     <>
@@ -40,27 +102,41 @@ export function App() {
           <Logo />
         </Link>
         <nav aria-label="Main">
-          {Object.entries(PAGES).map(([to, { title }]) => (
+          {NAV.map(([to, name]) => (
             <Link key={to} to={to} current={to === path}>
-              {title}
+              {name}
             </Link>
           ))}
         </nav>
       </header>
-      <main className="site-main">
-        {Preview && path === '/preview' ? (
+      {path === '/send' ? (
+        <main>
+          <Send items={chosen} onTaken={forget} />
+        </main>
+      ) : path === '/r' ? (
+        <main>
+          <ReceiveFlow />
+        </main>
+      ) : path === '/privacy' ? (
+        page(<Privacy />)
+      ) : path === '/download' ? (
+        page(<Download />)
+      ) : path === '/compatibility' ? (
+        page(<Compatibility />)
+      ) : Preview && path === '/preview' ? (
+        <main>
           <Suspense>
             <Preview />
           </Suspense>
-        ) : (
+        </main>
+      ) : (
+        page(
           <>
-            <h1 ref={heading} tabIndex={-1}>
-              {page.title}
-            </h1>
-            <p>Placeholder. {page.note}</p>
-          </>
-        )}
-      </main>
+            <h1 tabIndex={-1}>Page not found</h1>
+            <p>Check the address.</p>
+          </>,
+        )
+      )}
     </>
   );
 }

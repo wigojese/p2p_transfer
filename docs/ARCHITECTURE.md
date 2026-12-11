@@ -117,7 +117,7 @@ Each side decides from its own `getStats()` and never from what the other claims
 ```
 apps/web/            website and browser transfer
 apps/desktop/        Tauri window and commands
-packages/ui/         design tokens, font and shared components
+packages/ui/         design tokens, font, shared components and the sending screens
 crates/transfer-core/  Rust engine, behind one connection interface
 packages/protocol/   message types and validation (TypeScript)
 services/signaling/  the WebSocket server

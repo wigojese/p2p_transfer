@@ -1,6 +1,8 @@
-.desktop {
-  display: grid;
-  gap: var(--space-4);
-  justify-items: start;
-  padding: var(--space-8);
+.desktop-top,
+.desktop-bottom {
+  padding: var(--space-3) clamp(12px, 3vw, 40px);
+}
+.desktop-bottom {
+  color: var(--muted);
+  font-size: 14px;
 }

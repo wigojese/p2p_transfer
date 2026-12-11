@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 8: sending and receiving screens with marked sample data; privacy, Windows app and compatibility pages.
+- Stage 7 approved, committed and pushed.
 - Stage 7: landing page with the interactive 40px grid, file and folder selection, and sideways travel.
 - Stage 6 scaffold: web app, desktop shell, shared UI package, Rust workspace, lint, format and tests.
 - Crossing chosen; design system rewritten for it.

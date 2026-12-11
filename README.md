@@ -9,7 +9,7 @@ Windows 11, Node 24, and for the desktop app Rust (MSVC), the Visual Studio C++ 
 | Command | Does |
 |---|---|
 | `npm ci` | Install |
-| `npm run dev` | Website at http://localhost:5173 (`/preview` shows the shared components) |
+| `npm run dev` | Website at http://localhost:5173 (`/preview` lists every sending and receiving screen) |
 | `npm run dev:desktop` | Desktop app |
 | `npm run check` | Format check, lint, type check, tests, web builds |
 | `npm run check:rust` | Rust format check, clippy, tests |

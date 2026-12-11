@@ -1,4 +1,5 @@
 import { Logo } from '@passage/ui';
+import { SendFlow } from '@passage/ui/flow';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
@@ -13,11 +14,16 @@ export function App() {
   }, []);
 
   return (
-    <main className="desktop">
-      <Logo />
-      <h1>Send files</h1>
-      <p>Placeholder. The sending screens are built in Stage 8. Nothing can be sent yet.</p>
-      <p role="status">{engine}</p>
-    </main>
+    <>
+      <header className="desktop-top">
+        <Logo />
+      </header>
+      <main>
+        <SendFlow platform="app" />
+      </main>
+      <footer className="desktop-bottom">
+        <p role="status">{engine}</p>
+      </footer>
+    </>
   );
 }

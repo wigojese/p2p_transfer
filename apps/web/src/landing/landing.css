@@ -192,15 +192,6 @@
   letter-spacing: -0.03em;
   line-height: 1;
 }
-.disc:has(.disc-note) .disc-title {
-  max-width: 14ch;
-  font-size: clamp(20px, 2.2vw, 32px);
-}
-.disc-note {
-  max-width: 26ch;
-  font-size: 14px;
-  line-height: 1.35;
-}
 .disc .disc-main {
   border-color: var(--panel);
   background: var(--panel);

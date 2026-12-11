@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./flow": "./src/flow/index.ts",
     "./styles.css": "./src/styles.css"
   },
   "peerDependencies": {

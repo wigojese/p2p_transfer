@@ -18,6 +18,11 @@ export function usePath(): string {
   return path;
 }
 
+export function navigate(to: string) {
+  window.history.pushState(null, '', to);
+  window.dispatchEvent(new Event(NAVIGATE));
+}
+
 export function Link({
   to,
   children,
@@ -37,8 +42,7 @@ export function Link({
       onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
-        window.history.pushState(null, '', to);
-        window.dispatchEvent(new Event(NAVIGATE));
+        navigate(to);
       }}
     >
       {children}

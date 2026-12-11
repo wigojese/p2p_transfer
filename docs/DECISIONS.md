@@ -64,3 +64,21 @@ Chosen over the recommended Folio. It replaces direction D. Accepted with it, as
 
 ### Claims on the page that must be verified before publishing
 Checked piece by piece; nothing uploaded to cloud storage; direct or not at all (no relay); encrypted; the server sees no file names or contents; each side sees the other's IP address; continues from the last checked piece after a drop; finished files kept if the receiving tab closes; the app sends in the background and continues after a restart; recipients install nothing; receiving large files in Chrome or Edge; Windows 11.
+
+## 2026-12-11: Sending and receiving screens (Stage 8, approved)
+- Sending screens live in `packages/ui/src/flow/` (website and Windows app share them); receiving screens in `apps/web/src/receive/`.
+- Each journey is one reducer. The engine will send the same events the sample controls send now.
+- **Real:** choosing and dropping files and folders (dropped folders are now listed all the way down), the file list and totals, copying, the browser capability check, the pasted link shape check.
+- **Sample:** the link, connection, code, progress, completion and errors. From the link screen on, a "Sample screens" notice shows and the files are invented, never the person's own. Progress never moves by itself.
+- Sample controls are a separate dashed box. Remove them, the sample data and the notice when the engine is connected; do not publish the site before that.
+- The folder button keeps the `webkitdirectory` input: it works in more browsers than `showDirectoryPicker`. Chrome's "upload" wording has still not been seen in testing.
+- Receiving screens say a folder's name only: the browser does not reveal its full path (the Stage 5 prototype showed one).
+- A browser without `showDirectoryPicker` is told to use Chrome or Edge before anything connects.
+- Privacy, Windows app and a new compatibility page are written; each says transfers do not work yet.
+- Desktop window: `dragDropEnabled` is off so files can be dropped on the page. Native file selection is Stage 11 and may change this.
+- Not built yet: leaving-the-page warning, closing-the-app interception (the question exists, reached by a sample control), Windows notification, history, "local network" label. Empty folders are not kept in the list.
+- Keyboard focus: a new step moves it to the heading; if the focused button disappears it goes to the heading, or to the next row after "Remove".
+- A touch-only device without the folder picker is told to open the link on a computer, not to change browser.
+
+### Claims added by Stage 8, to verify before publishing
+Link stops working after 24 hours unaccepted and 7 days idle; revoke works at once; one recipient; name collisions saved as "(2)"; no file details before approval; STUN by Cloudflare; the app reads only picked files; planned code signing.
