@@ -39,13 +39,43 @@ export function wire(
   };
   // Messages already received are handled first.
   channel.onclose = () => setTimeout(lost);
-  return { send, stop };
+  // File data counts as a sign of life: a ping can be stuck in the queue behind it.
+  const alive = () => (heard = Date.now());
+  return { send, stop, alive };
 }
 
-/** Closes after what was just sent has had time to leave. */
+/** Passes on at most a few updates a second, always including the latest. */
+export function throttle<T>(emit: (value: T) => void, ms = 200) {
+  let latest: { value: T } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Delivers what is waiting; call before reporting anything else. */
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const waiting = latest;
+    latest = null;
+    if (waiting) emit(waiting.value);
+  };
+  const push = (value: T) => {
+    latest = { value };
+    timer ??= setTimeout(flush, ms);
+  };
+  return { push, flush };
+}
+
+/**
+ * Closes once what was just sent has arrived. A goodbye can wait behind file data for
+ * seconds, so the connection stays until the channel reports that it closed cleanly.
+ */
 export function closeSoon(pc: RTCPeerConnection, channel?: RTCDataChannel) {
-  channel?.close();
-  setTimeout(() => pc.close(), 500);
+  const close = () => pc.close();
+  if (channel?.readyState !== 'open') {
+    setTimeout(close, 500);
+    return;
+  }
+  channel.addEventListener('close', close);
+  channel.close();
+  setTimeout(close, 15_000);
 }
 
 const PRIVATE =

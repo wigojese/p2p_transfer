@@ -1,4 +1,4 @@
-import type { Item } from './files';
+import type { Item, Offer } from './files';
 
 // The sender's journey. Events from the person and from the engine go through here.
 // "live" screens are driven by a real connection; without one, the sample controls
@@ -10,10 +10,16 @@ export type SenderLink = {
   approve(): void;
   reject(): void;
   revoke(): void;
+  pause(value: boolean): void;
+  cancel(): void;
   end(): void;
 };
 
-export type StartSender = (askFirst: boolean, emit: (event: SendEvent) => void) => SenderLink;
+export type StartSender = (
+  askFirst: boolean,
+  emit: (event: SendEvent) => void,
+  offer: Offer,
+) => SenderLink;
 
 export type SendState = {
   step: 'select' | 'review' | 'who' | 'link' | 'code' | 'connected' | 'transfer' | 'done';
@@ -27,6 +33,7 @@ export type SendState = {
     | 'unreachable'
     | 'lost'
     | 'left'
+    | 'declined'
     | null;
   confirm: 'revoke' | 'cancel' | 'quit' | null;
   items: Item[];
@@ -37,6 +44,10 @@ export type SendState = {
   link: string;
   code: string;
   via: Route | null;
+  /** What they have checked and written, as they report it. */
+  progress: { bytes: number; saved: number };
+  /** Files that could no longer be read here. */
+  unreadable: number[];
 };
 
 export type SendEvent =
@@ -48,6 +59,9 @@ export type SendEvent =
   | { type: 'linkReady'; link: string }
   | { type: 'recipientConnected'; code?: string }
   | { type: 'route'; via: Route }
+  | { type: 'progress'; bytes: number; saved: number }
+  | { type: 'unreadable'; file: number }
+  | { type: 'saved'; count?: number }
   | {
       type:
         // the person
@@ -71,8 +85,10 @@ export type SendEvent =
         | 'connectionLost'
         | 'connectionRestored'
         | 'sourceChanged'
-        | 'allSent'
-        | 'saved';
+        | 'accepted'
+        | 'declined'
+        | 'resending'
+        | 'allSent';
     };
 
 export const START: SendState = {
@@ -88,6 +104,8 @@ export const START: SendState = {
   link: '',
   code: '',
   via: null,
+  progress: { bytes: 0, saved: 0 },
+  unreadable: [],
 };
 
 export const startWith = (items: Item[]): SendState =>
@@ -139,7 +157,23 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
     case 'recipientLeft':
       // Before approval the link is simply waiting again.
       if (step === 'code') return to({ step: 'link', code: '' });
-      return step === 'connected' ? to({ ended: 'left' }) : state;
+      return step === 'connected' || (state.live && step === 'transfer')
+        ? to({ ended: 'left' })
+        : state;
+    case 'accepted':
+      return state.live && step === 'connected' ? to({ step: 'transfer', mode: 'moving' }) : state;
+    case 'declined':
+      return step === 'connected' ? to({ ended: 'declined' }) : state;
+    case 'progress':
+      return state.live && sending
+        ? { ...state, progress: { bytes: event.bytes, saved: event.saved } }
+        : state;
+    case 'unreadable':
+      return state.live && sending
+        ? { ...state, unreadable: [...state.unreadable, event.file] }
+        : state;
+    case 'resending':
+      return sending && mode === 'finishing' ? to({ mode: 'moving' }) : state;
     case 'route':
       return state.live ? { ...state, via: event.via } : state;
     case 'expired':
@@ -154,7 +188,8 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
     case 'resume':
       return sending && mode === 'paused' ? to({ mode: 'moving' }) : state;
     case 'connectionLost':
-      if (step === 'connected') return to({ ended: 'lost' });
+      // Picking a live transfer up again is not built yet, so it ends.
+      if (step === 'connected' || (state.live && sending)) return to({ ended: 'lost' });
       return sending && (mode === 'moving' || mode === 'paused') ? to({ mode: 'lost' }) : state;
     case 'connectionRestored':
       return sending && mode === 'lost' ? to({ mode: 'moving' }) : state;
@@ -168,6 +203,11 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
       return sending && mode === 'moving' ? to({ mode: 'finishing' }) : state;
     case 'saved':
       // "Saved" only after the other side finished writing.
+      if (state.live) {
+        return sending
+          ? to({ step: 'done', progress: { ...state.progress, saved: event.count ?? 0 } })
+          : state;
+      }
       return sending && mode === 'finishing' ? to({ step: 'done' }) : state;
     case 'ask': {
       const allowed =

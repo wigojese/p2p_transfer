@@ -84,6 +84,10 @@ async function recipient(link, init) {
   return tab;
 }
 
+// Once approved, the recipient is shown what is offered (e2e/transfer.mjs goes on from there).
+const listed = (tab) =>
+  tab.getByRole('heading', { level: 1, name: /^Someone wants to send you \d/ }).waitFor();
+
 const code = async (tab) => (await tab.locator('.flow-code').textContent()).trim();
 
 async function connected(from, to) {
@@ -136,7 +140,7 @@ try {
     assert.ok(!(await to.content()).includes('connect.mjs'));
     await press(from, 'It matches, connect');
     await title(from, 'Connected');
-    await title(to, 'Connected');
+    await listed(to);
     await to.locator('.flow-connection summary', { hasText: 'connection' }).waitFor();
     const route = await to.locator('.flow-connection summary').textContent();
     const facts = await from.evaluate(async () => {
@@ -152,7 +156,7 @@ try {
     // Still connected after a few heartbeats.
     await from.waitForTimeout(12_000);
     await title(from, 'Connected');
-    await title(to, 'Connected');
+    await listed(to);
     // Leaving is noticed by the other side.
     await from.close({ runBeforeUnload: false });
     await title(to, 'The sender disconnected');
@@ -163,11 +167,11 @@ try {
     const from = await sender({ askFirst: false });
     const to = await recipient(from.link);
     await press(to, 'Connect');
-    await title(to, 'Connected');
+    await listed(to);
     await title(from, 'Connected');
-    await press(to, 'Disconnect');
-    await title(to, 'You disconnected');
-    await title(from, 'They disconnected');
+    await press(to, 'Decline');
+    await title(to, 'You declined');
+    await title(from, 'They declined');
   });
 
   await test('codes differ: nothing approved, link dead', async () => {
@@ -191,7 +195,7 @@ try {
     await title(second, 'This link is already in use');
     await title(from, 'Does their code match?');
     await press(from, 'It matches, connect');
-    await title(first, 'Connected');
+    await listed(first);
     const third = await recipient(from.link);
     await press(third, 'Connect');
     await title(third, 'This link is already in use');

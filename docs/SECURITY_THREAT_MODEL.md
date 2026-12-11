@@ -1,6 +1,6 @@
 # Security threat model
 
-Stage 4, 2026-12-11. Status: **approved**. This is a design; no product code exists. The components and flows it refers to are in [ARCHITECTURE.md](ARCHITECTURE.md).
+Stage 4, 2026-12-11. Status: **approved**. It was written before any product code; the status words say what has since been built or tested. The components and flows it refers to are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Status words: **Tested** (shown by an experiment or an automated test), **Designed** (specified, not built), **Open** (needs a check), **Accepted** (a risk we keep and disclose).
 
@@ -73,10 +73,12 @@ Alternatives not chosen: signing only the descriptions with HMAC (same effort, l
 
 ## 6. File integrity
 
+Built in the browser (Stage 10); a damaged block was resent and the file arrived identical (tested). Resume checks are Stage 12.
+
 - Files are split into 1 MiB blocks. The sender sends each block's BLAKE3 hash; the recipient checks it **before writing**, and asks again for a bad block.
 - A file's fingerprint is BLAKE3 over a domain label, the size and the list of block hashes. Neither side must re-read finished data after a restart. It is not the same value as `b3sum` of the file.
 - **"Verified"** means received data matched. **"Saved"** appears only after the browser's `close()` succeeds. Saved files are not read back from disk by default.
-- **Changed source:** size and modification time are checked when a file is opened, when it ends and on resume, and the last confirmed block is re-hashed on resume. A change stops that file. An edit preserving size and time, in data already sent, goes unnoticed. **Accepted.**
+- **Changed source:** size and modification time are checked when a file is opened, when it ends and on resume, and the last confirmed block is re-hashed on resume. A change stops that file. (These checks are Designed. A browser sender relies on the browser refusing to read a changed file, tested for a change made before reading.) An edit preserving size and time, in data already sent, goes unnoticed. **Accepted.**
 - This detects corruption. It does not prove the sender is honest.
 
 Matching BLAKE3 results between Rust and the browser: **Tested**.
@@ -89,11 +91,11 @@ Matching BLAKE3 results between Rust and the browser: **Tested**.
 - The recipient refers to files by number in the manifest; offsets are range checked. No path ever comes from the recipient.
 
 **Recipient** (a hostile sender is assumed)
-- Paths arrive as lists of name segments, never as one string. Rejected or renamed: `.`, `..`, separators, drive letters, control characters, `< > : " | ? *`, Windows reserved names (with or without extension), trailing dots or spaces, segments over 255 units, depth over 32.
-- Names that collide ignoring case or after Unicode NFC normalisation get a suffix. Existing files are never overwritten.
+- Paths arrive as lists of name segments, never as one string. Rejected or renamed: `.`, `..`, separators, drive letters, control characters, `< > : " | ? *`, Windows reserved names (with or without extension), trailing dots or spaces, segments over 240 units, depth over 32. **Built** (Stage 10), with shared test cases.
+- Names that collide ignoring case or after Unicode NFC normalisation get a suffix. Existing files are never overwritten (**tested**). Names the browser refuses are skipped.
 - Limits: 100,000 files, a capped manifest, and no more bytes than each declared size.
-- Total size is shown before accepting. Files that can run code get a warning.
-- After a crash, an empty target file and a `.crswap` file with unencrypted partial data remain (**Tested**). The page removes its own empty file and tells the user about the other. Whether it may delete it: **Open**.
+- Total size is shown before accepting. Files that can run code get a warning. (Size and warning built.)
+- After a crash, an empty target file and a `.crswap` file with unencrypted partial data remain (**Tested**). Removing the empty file and mentioning the other on a later visit: Designed (Stage 12). Whether it may delete it: **Open**.
 
 ## 8. Metadata exposure
 
@@ -159,10 +161,10 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 
 | Threat | Response | Status |
 |---|---|---|
-| Someone else gets the link first | Sender approval before any file details; the intended recipient sees "already in use". No protection with approval off | "Already in use" tested (Stage 9). Approval before file details: Designed (no details exist yet) |
+| Someone else gets the link first | Sender approval before any file details; the intended recipient sees "already in use". No protection with approval off | "Already in use" tested (Stage 9). The list of files is sent only after approval (built, Stage 10) |
 | A link holder poses as the sender, or sits in the middle | The server requires the owner token for the sender's place (tested). Against a link holder **and** a hostile server, only comparing codes helps | Designed; accepted when codes are not compared |
 | Flooding the signaling server or the sender | Size and rate limits, at most 3 unaccepted connections, rooms exist only while the sender is connected | Server limits tested (Stage 9); the sender's limit of 3 is built, not tested; no load test |
 | Hostile server denies or delays service | Cannot be prevented; no data is exposed | Accepted |
 | A sender types someone else's name | Shown as a name they typed, not verified; the code comparison identifies the person | Designed |
 | Malformed protocol messages | Strict parsing with size limits; fuzz tests (Stage 14) | Built; fuzzing Designed |
-| Disk fills, drive removed | Stop cleanly, keep state, explain | Designed |
+| Disk fills, drive removed | Stop cleanly, keep state, explain | Stop and explain: built, tested only with a simulated disk. Keeping state: Designed |

@@ -72,7 +72,7 @@ sequenceDiagram
   participant R as Recipient
   Note over S,R: new recipient compares codes, returning one proves its key
   Note over S: sender approves (default)
-  R->>S: recipient key
+  Note over S,R: recipient key (Stage 12, not built)
   S->>R: manifest, in pages
   R->>S: accept
   loop each file, each 1 MiB block
@@ -87,15 +87,17 @@ sequenceDiagram
 
 ## 4. Transfer protocol, version 1
 
-Two reliable, ordered data channels, so that pause and cancel never queue behind file data.
+Built in the browser (Stage 10); the Rust side follows in Stage 11. Two reliable, ordered data channels, `control` and `data`.
 
-**Control** (JSON): `auth` (proof or code exchange), `approved`, `recipient-key`, `manifest`, `accept`, `ack`, `retry-block`, `file-done`, `saved`, `pause`, `resume`, `cancel`, `error` (with a code), `ping`.
+**Control** (JSON): the connecting messages of section 2, then `manifest` (pages of at most 60,000 characters: transfer ID, sender's typed name, file count, and per file the path segments, size and modification time), `accept`, `ack {at, epoch}`, `from {file, offset, epoch}`, `saved {file}`, `done {saved}`, `pause`, `resume`, `cancel`.
 
-**Data** (binary): a 16-byte header (type, file index, offset) then payload. A message never exceeds the smaller side's maximum; webrtc-rs offers 64 KiB.
+**Data** (binary): a 16-byte header `[type][epoch][0][0][file: u32][offset: u64]`, big-endian, then the payload, at most 64 KiB a message. Types: 1 data, 2 block hash (after each 1 MiB block), 3 file end with its fingerprint, 4 file can no longer be read. File fingerprint: BLAKE3 of `passage/1 file`, the size and the block hashes. Cases in `test-vectors/transfer-v1.json`.
 
-The manifest has a transfer ID and, per file, an index, path segments, size and modification time. Folders are sent as their files; no ZIP.
+The recipient acknowledges after writing, not on arrival. `from` asks for data again from a block; the epoch lets frames already on the way be ignored. A bad block is asked for three times, then the person decides. Folders are sent as their files; no ZIP.
 
-**Flow control** (tested in Stage 3): the sender keeps at most 8 MiB queued in the channel and 32 MiB unacknowledged.
+**Limits:** the sender keeps at most 8 MiB queued in the channel, 32 MiB unacknowledged and 64 files not yet reported saved. At most 100,000 files, 32 folders deep.
+
+A control message can still wait seconds behind queued file data, so a connection is closed only once its channel reports a clean close (or after 15 s).
 
 ## 5. States
 
@@ -107,7 +109,7 @@ The manifest has a transfer ID and, per file, an index, path segments, size and 
 
 | Event | What happens | Evidence |
 |---|---|---|
-| Network drops, page stays open | New connection, full handshake, continue from the last written block | Tested by killing the sender process; real network loss untested |
+| Network drops, page stays open | New connection, full handshake, continue from the last written block | Designed (Stage 12). **Today a drop ends the transfer**: finished files stay, the unfinished one is removed |
 | Sender app restarts | State and secrets from the local database; same link and recipient | Designed |
 | Recipient reloads or crashes | Finished files stay; the unfinished file restarts | Partial data discarded on a normal close (step 9A); resume designed |
 | Computer sleeps | App asks Windows to stay awake during a transfer | Designed |
@@ -132,8 +134,8 @@ packages/ui/         design tokens, font, shared components and the sending scre
 crates/transfer-core/  Rust engine, behind one connection interface
 packages/protocol/   message types and validation (TypeScript)
 services/signaling/  the WebSocket server
-test-vectors/        sealing and code cases both languages must pass (hashing and path cases later)
-e2e/                 connection tests with real browsers
+test-vectors/        sealing, code, fingerprint and path cases both languages must pass
+e2e/                 connection and transfer tests with real browsers
 ```
 
 All exist since Stage 9. The Windows window does not call the Rust connection code yet (Stage 11).
@@ -144,7 +146,7 @@ Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`
 
 ## 10. Still unproven
 
-**Receiver worker:** the plan is to hand the data channels to the worker (compatibility data lists Chrome and Edge 130+), untested. Fallback: channels stay on the page and the worker only verifies and writes. Settled in Stage 10.
+**No worker:** receiving, hashing and writing run on the page. During a 1 GiB transfer the longest main-thread task was 105 ms, far below the 10 s after which a connection counts as lost. A worker stays an option if larger transfers or slower computers show otherwise.
 
 **What two-computer tests could still change:** number of channels or connections, message size, block and window sizes, and where receiving work runs. The security design does not depend on these.
 

@@ -8,6 +8,9 @@ import {
   FileList,
   formatSize,
   Frame,
+  itemsFrom,
+  LiveProgress,
+  plural,
   Problem,
   SAMPLE_CODE,
   SAMPLE_ITEMS,
@@ -17,11 +20,15 @@ import {
   useSlidingReducer,
   type Control,
 } from '@passage/ui/flow';
-import { formatLink, parseHash, parseLink, type Invitation } from '@passage/protocol';
+import { canRunCode, formatLink, parseHash, parseLink, type Invitation } from '@passage/protocol';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useCanSend } from '../landing/useCanSend';
+import { createFolder } from '../net/folder';
+import type { Destination } from '../net/receive-files';
 import { Link } from '../router';
 import { receiveReducer, START, type Ended, type ReceiveEvent, type ReceiveState } from './receive';
+
+type Trouble = { title: string; happened: string; safe: string; actions: Control[] };
 
 // Large files can only be saved where the page may write straight into a folder.
 const canSaveToDisk = () => 'showDirectoryPicker' in window;
@@ -59,12 +66,20 @@ const SPENT: Ended[] = [
   'closed',
   'left',
   'lost',
+  'broken',
 ];
 
 export type Connect = (
   invitation: Invitation,
   emit: (event: ReceiveEvent) => void,
-) => { end(): void };
+) => {
+  end(): void;
+  accept(destination: Destination): void;
+  pause(value: boolean): void;
+  retry(): void;
+  skip(): void;
+  cancel(): void;
+};
 
 const STEPS = ['Open', 'Code', 'Review', 'Folder', 'Transfer', 'Done'];
 const AT: Record<ReceiveState['step'], number> = {
@@ -147,6 +162,11 @@ const ENDED: Record<Ended, { title: string; happened: string; safe: string }> = 
     happened: 'No files were sent to you.',
     safe: 'If you were expecting them, ask the sender for a new link.',
   },
+  broken: {
+    title: 'The transfer was stopped',
+    happened: 'The other side sent something that doesn’t follow the rules, or the page failed.',
+    safe: 'Nothing unchecked was saved. Ask the sender for a new link.',
+  },
   declined: {
     title: 'You declined',
     happened: 'The sender has been told, and nothing more will arrive.',
@@ -159,13 +179,41 @@ const ENDED: Record<Ended, { title: string; happened: string; safe: string }> = 
   },
 };
 
+// With a real transfer, say what is actually in the folder.
+function liveEnding({ ended, progress }: ReceiveState) {
+  const kept = progress.saved
+    ? `The ${plural(progress.saved, 'file')} already saved stay in your folder. Anything unfinished was discarded.`
+    : 'Nothing was saved.';
+  if (ended === 'lost') {
+    return {
+      title: 'Connection lost',
+      happened: 'The direct connection dropped, and picking it up again isn’t built yet.',
+      safe: `${kept} Ask the sender for a new link.`,
+    };
+  }
+  if (ended === 'left') {
+    return {
+      title: 'The sender disconnected',
+      happened: 'They closed the connection.',
+      safe: kept,
+    };
+  }
+  if (ended === 'cancelled') {
+    return { title: 'Transfer cancelled', happened: 'The sender has been told.', safe: kept };
+  }
+  return null;
+}
+
 export function ReceiveFlow({
   initial,
   connect,
+  onBusy,
 }: {
   initial?: ReceiveState;
   /** Makes a real connection. Without it the screens are samples. */
   connect?: Connect;
+  /** True while leaving the screen would end a transfer. */
+  onBusy?: (busy: boolean) => void;
 }) {
   const [start] = useState(() => ({ ...(initial ?? arrival()), live: !!connect }));
   const [state, dispatch] = useSlidingReducer(receiveReducer, start);
@@ -178,13 +226,68 @@ export function ReceiveFlow({
 
   useEffect(() => () => session.end(), [session]);
 
+  const busy = live && !ended && step === 'transfer';
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    onBusy?.(true);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      onBusy?.(false);
+    };
+  }, [busy, onBusy]);
+
+  // The folder the person chose, and the writer made for it.
+  const [chosen, setChosen] = useState<{
+    handle: FileSystemDirectoryHandle;
+    folder: Destination;
+  } | null>(null);
+  const [pickFailed, setPickFailed] = useState(false);
+
+  const chooseFolder = async () => {
+    const offer = state.offer!;
+    try {
+      const handle = await window.showDirectoryPicker({ id: 'passage', mode: 'readwrite' });
+      const folder = await createFolder(handle, offer.paths);
+      setChosen({ handle, folder });
+      setPickFailed(false);
+      dispatch({ type: 'folderReady', folder: { name: handle.name, renamed: folder.renamed } });
+    } catch (error) {
+      // Closing the picker is not a problem to report.
+      if ((error as Error).name !== 'AbortError') setPickFailed(true);
+    }
+  };
+
+  const allowAndRetry = async () => {
+    const granted = await chosen?.handle
+      .requestPermission({ mode: 'readwrite' })
+      .catch(() => 'denied');
+    if (granted !== 'granted') return;
+    dispatch({ type: 'allowAccess' });
+    session.get()?.retry();
+  };
+
   useEffect(() => {
     if (ended && SPENT.includes(ended)) window.sessionStorage.removeItem(KEPT);
   }, [ended]);
 
   // What the person does also happens to the real connection.
-  const send = (type: Exclude<ReceiveEvent['type'], 'route'>) => () => {
-    if (type === 'cancelConnect' || type === 'decline') session.end();
+  type Plain = Exclude<
+    ReceiveEvent['type'],
+    'route' | 'offer' | 'folderReady' | 'progress' | 'trouble' | 'done'
+  >;
+  const send = (type: Plain) => () => {
+    if (type === 'cancelConnect') session.end();
+    if (live) {
+      const link = session.get();
+      if (type === 'decline' || type === 'confirmed') link?.cancel();
+      if (type === 'pause') link?.pause(true);
+      if (type === 'resume') link?.pause(false);
+      if (type === 'startReceiving' && chosen) link?.accept(chosen.folder);
+      if (type === 'spaceFreed' || type === 'retryFile') link?.retry();
+      if (type === 'finishWithout') link?.skip();
+    } else if (type === 'decline') session.end();
     dispatch({ type } as ReceiveEvent);
     const invitation = (type === 'connect' || type === 'retry') && kept();
     if (invitation && connect) {
@@ -206,7 +309,15 @@ export function ReceiveFlow({
     ? ['Closed', 'There is no connection.']
     : step === 'code'
       ? [code, THEIRS.code[1]]
-      : THEIRS[step];
+      : live && step === 'connected'
+        ? ['Connected', 'Their list of files is on the way.']
+        : step === 'transfer' && state.mode === 'paused'
+          ? ['Paused', 'Nothing is moving.']
+          : THEIRS[step];
+  const offer = state.offer;
+  const items = offer ? itemsFrom(offer.paths, offer.sizes) : [];
+  const total = offer?.sizes.reduce((sum, size) => sum + size, 0) ?? 0;
+  const nameOf = (file: number) => offer?.paths[file]?.join('/') ?? 'A file';
   const show = (title: string, body: ReactNode, controls: Control[] = [], announce?: string) => (
     <Frame
       steps={STEPS}
@@ -232,7 +343,11 @@ export function ReceiveFlow({
       {state.confirm && (
         <Confirm
           title="Cancel this transfer?"
-          text="The 1 saved file stays in your folder. The unfinished file is discarded."
+          text={
+            live
+              ? `Files already saved stay in your folder (${state.progress.saved} so far). The unfinished file is discarded.`
+              : 'The 1 saved file stays in your folder. The unfinished file is discarded.'
+          }
           keep="Keep receiving"
           go="Cancel transfer"
           onKeep={send('keep')}
@@ -243,7 +358,7 @@ export function ReceiveFlow({
   );
 
   if (ended) {
-    const { title, happened, safe } = ENDED[ended];
+    const { title, happened, safe } = (live && liveEnding(state)) || ENDED[ended];
     return show(
       title,
       <>
@@ -370,9 +485,7 @@ export function ReceiveFlow({
         'Connected',
         <>
           <p className="flow-lede">You are connected to the sender.</p>
-          <p className="muted">
-            Receiving files isn’t built yet, so nothing will arrive and nothing is saved.
-          </p>
+          <p className="muted">Waiting for their list of files. Nothing is saved yet.</p>
           <Connection up via={state.via} />
           <Actions>
             <Button onClick={send('decline')}>Disconnect</Button>
@@ -382,6 +495,40 @@ export function ReceiveFlow({
         'Connected.',
       );
     case 'review':
+      if (live && offer) {
+        const risky = offer.paths.filter((path) => canRunCode(path.at(-1)!)).length;
+        return show(
+          `${offer.name || 'Someone'} wants to send you ${formatSize(total)}`,
+          <>
+            {offer.name && (
+              <p className="muted">
+                “{offer.name}” is a name the sender typed. It is not verified.
+              </p>
+            )}
+            <FileList items={items} />
+            {risky > 0 && (
+              <p>
+                <b>
+                  {risky === 1 ? '1 file' : `${risky} files`} here can run programs on your
+                  computer.
+                </b>{' '}
+                Only accept them if you were expecting them.
+              </p>
+            )}
+            <p className="muted">
+              You need {formatSize(total)} of free space. Keep this tab open until it finishes: if
+              it closes, an unfinished file is lost.
+            </p>
+            <Connection up via={state.via} />
+            <Actions>
+              <Button primary onClick={send('accept')}>
+                Accept
+              </Button>
+              <Button onClick={send('decline')}>Decline</Button>
+            </Actions>
+          </>,
+        );
+      }
       return show(
         `Nino wants to send you ${formatSize(SAMPLE_TOTAL)}`,
         <>
@@ -401,6 +548,46 @@ export function ReceiveFlow({
         </>,
       );
     case 'folder':
+      if (live) {
+        const folder = state.folder;
+        return show(
+          'Where should it go?',
+          folder ? (
+            <>
+              <p className="flow-lede">Saving into the folder “{folder.name}”.</p>
+              {folder.renamed.length > 0 && (
+                <p className="muted">
+                  Nothing is overwritten, so {plural(folder.renamed.length, 'name')} already there
+                  will be saved with a number, such as “{folder.renamed[0]![1]}”.
+                </p>
+              )}
+              <Actions>
+                <Button primary onClick={send('startReceiving')}>
+                  Start receiving
+                </Button>
+                <Button onClick={() => void chooseFolder()}>Choose another folder</Button>
+              </Actions>
+            </>
+          ) : (
+            <>
+              <p className="flow-lede">
+                Pick a folder with {formatSize(total)} free. Your browser will ask you to let this
+                page save into it.
+              </p>
+              <p className="muted" role="status">
+                {pickFailed &&
+                  'That folder can’t be used. Choose or make another one, not a whole drive or a system folder.'}
+              </p>
+              <Actions>
+                <Button primary onClick={() => void chooseFolder()}>
+                  Choose a folder
+                </Button>
+                <Button onClick={send('decline')}>Decline</Button>
+              </Actions>
+            </>
+          ),
+        );
+      }
       return show(
         'Where should it go?',
         state.folderChosen ? (
@@ -433,6 +620,36 @@ export function ReceiveFlow({
         ),
       );
     case 'done':
+      if (live) {
+        const missing = new Set(state.missing);
+        return show(
+          missing.size ? 'Finished, with files missing' : `Saved to “${state.folder?.name}”`,
+          <>
+            <p className="flow-big">
+              {state.progress.saved} of {offer?.paths.length ?? 0}
+            </p>
+            <p className="flow-lede">
+              {missing.size
+                ? `The rest are saved in “${state.folder?.name}”. ${plural(missing.size, 'file')} could not be: either your browser won’t create a file with that name, or the sender could no longer read it. Ask the sender to zip or rename what you still need.`
+                : 'Checked and saved. You can close this tab.'}
+            </p>
+            {missing.size > 0 && (
+              <ul>
+                {state.missing.slice(0, 20).map((file) => (
+                  <li key={file}>Not saved: {nameOf(file)}</li>
+                ))}
+              </ul>
+            )}
+            <p className="muted">
+              Checked means each piece matched what the sender sent. It does not mean the files are
+              safe to open.
+            </p>
+            <Actions>
+              <Link to="/">Back to the start</Link>
+            </Actions>
+          </>,
+        );
+      }
       return show(
         'Saved to “Footage”',
         <>
@@ -477,7 +694,32 @@ export function ReceiveFlow({
   }
 
   if (mode === 'disk' || mode === 'permission' || mode === 'corrupt' || mode === 'return') {
-    const problem = {
+    const cancel: Control = ['Cancel transfer', send('ask')];
+    const real: Partial<Record<typeof mode, Trouble>> = {
+      disk: {
+        title: 'Not enough space',
+        happened: `The drive had no room for ${nameOf(state.stuck)}.`,
+        safe: 'Saved files are safe. Free up space and continue; this file starts again.',
+        actions: [['I freed space, continue', send('spaceFreed')], cancel],
+      },
+      permission: {
+        title: 'Can’t write to your folder',
+        happened:
+          'The drive may have been removed, the page may have lost permission, or the folder changed.',
+        safe: 'Saved files stay where they are. Allow access again; this file starts again.',
+        actions: [['Allow access', () => void allowAndRetry()], cancel],
+      },
+      corrupt: {
+        title: 'A file didn’t pass its check',
+        happened: `${nameOf(state.stuck)} kept arriving damaged, so it was not saved.`,
+        safe: 'The other files are unaffected.',
+        actions: [
+          ['Try this file again', send('retryFile')],
+          ['Finish without it', send('finishWithout')],
+        ],
+      },
+    };
+    const sample: Record<typeof mode, Trouble> = {
       disk: {
         title: 'Not enough space on this drive',
         happened: 'Reception master.mov needs 96.0 GB and the drive has 40 GB free.',
@@ -512,13 +754,14 @@ export function ReceiveFlow({
           ['Stop here', send('decline')],
         ],
       },
-    }[mode];
+    };
+    const problem = (live && real[mode]) || sample[mode];
     return show(
       problem.title,
       <>
         <Problem happened={problem.happened} safe={problem.safe} />
         <Actions>
-          {(problem.actions as Control[]).map(([label, act], i) => (
+          {problem.actions.map(([label, act], i) => (
             <Button key={label} primary={i === 0} onClick={act}>
               {label}
             </Button>
@@ -532,7 +775,9 @@ export function ReceiveFlow({
 
   const title = { moving: 'Receiving', paused: 'Paused', lost: 'Connection interrupted' }[mode];
   const explain = {
-    moving: 'Keep this tab open. If it closes, the unfinished file starts again.',
+    moving: live
+      ? 'Keep this tab open. If it closes, the transfer ends and the unfinished file is lost.'
+      : 'Keep this tab open. If it closes, the unfinished file starts again.',
     paused: 'Nothing is lost while both sides stay open.',
     lost: 'Reconnecting. It continues from the last saved piece.',
   }[mode];
@@ -554,8 +799,19 @@ export function ReceiveFlow({
     title,
     <>
       <p>{explain}</p>
-      <SampleProgress held={mode !== 'moving'} sender={false} />
-      <Connection up={mode !== 'lost'} />
+      {live ? (
+        <LiveProgress
+          done={state.progress.bytes}
+          total={total}
+          saved={state.progress.saved}
+          files={offer?.paths.length ?? 0}
+          held={mode !== 'moving'}
+          sender={false}
+        />
+      ) : (
+        <SampleProgress held={mode !== 'moving'} sender={false} />
+      )}
+      <Connection up={mode !== 'lost'} via={live ? state.via : undefined} />
       <Actions>
         {/* One button, so focus stays on it as its label changes. */}
         {mode !== 'lost' && (

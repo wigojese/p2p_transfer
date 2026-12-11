@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 10 approved, committed and pushed.
+- Stage 10: files and folders go from browser to browser, checked block by block and written straight to the chosen folder.
 - Step 9A: browser resume and Windows background experiments, Syncthing comparison, proposed agent design. No product code.
 - Stage 9: signaling server, protocol package, browser and Rust connection code, connection tests. Two devices connect; nothing is sent.
 - Stage 8 approved, committed and pushed.

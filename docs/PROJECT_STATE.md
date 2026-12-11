@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 10 (browser transfer engine), in progress.
+**Current stage:** 11 (Windows app), in progress.
 
 | Stage | Status |
 |---|---|
@@ -17,12 +17,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 8 Sending and receiving interface | Approved |
 | 9 Signaling and connection | Approved |
 | 9A Background agent research | Approved |
-| 10 Browser transfer engine | In progress |
+| 10 Browser transfer engine | Approved |
+| 11 Windows app | In progress |
 | All others | Not started |
 
-**Implementation:** landing page, sending and receiving screens (sample data after the file list), information pages and a desktop window with the sending screens; no transfer code. The website really connects two devices (codes, approval, refusals); the Rust engine does the same but the Windows window does not use it yet. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
+**Implementation:** the website transfers files and folders between two browsers (installed Chrome and Edge, one computer): 4 GiB tested into the browser's private storage, 1 GiB into a real folder. A dropped connection ends the transfer. The Rust engine only connects; the Windows window does not use it. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** build Stage 10, report, stop. Do not start Stage 11 without approval.
+**Next action:** build Stage 11, report, stop. Reconnect and "continue later" stay in Stage 12.
 
 **New requirement (2026-12-11):** persistent background agent, [BACKGROUND_AGENT.md](BACKGROUND_AGENT.md). It conflicts with per-file browser resume. Step 9A before Stage 10 is approved.
 

@@ -111,3 +111,12 @@ Experiments and documents only, for the requirement in BACKGROUND_AGENT.md: brow
 
 ## 2026-12-11: Large unfinished files in the browser
 The user chose to offer both: per-file resume (A) and pieces (B), picked by the recipient. This extends the Stage 2 decision. Details in BACKGROUND_AGENT.md, approved with step 9A, together with the agent design and keeping our own engine instead of Syncthing.
+
+## 2026-12-11: Transfer engine (Stage 10, approved)
+- Browser to browser. Protocol in ARCHITECTURE section 4.
+- No receiver worker and no minimum browser beyond having the folder picker (tested: Chrome and Edge 158). Hashing with `hash-wasm` 4.13.0 on the page; the CSP gained `'wasm-unsafe-eval'` for it.
+- A connection drop ends the transfer. Reconnecting needs the sender to recognise the same recipient (the recipient key, Stage 12).
+- "Continue later" in pieces is written (`writeInPieces`) but not offered: without Stage 12 there is nothing to continue.
+- A name the browser refuses to create is skipped and listed. In a real folder Chrome 158 refused `.lnk`, `.url`, `desktop.ini` and a `~$` Office lock file name, and accepted `.exe` and `.local`.
+- A source file that changed before it was read is skipped and both sides are told. The sample screen offering to send the new version is not built.
+

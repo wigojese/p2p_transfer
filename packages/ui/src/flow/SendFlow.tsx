@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../Button';
-import { formatSize } from './files';
+import { formatSize, plural, toOffer, totals } from './files';
 import {
   Actions,
   Confirm,
@@ -8,6 +8,7 @@ import {
   CopyButton,
   FileList,
   Frame,
+  LiveProgress,
   Problem,
   SampleControls,
   SampleProgress,
@@ -51,14 +52,30 @@ const THEIRS: Record<SendState['step'], [string, string]> = {
 
 type Ending = { title: string; happened: string; safe: string };
 
-// Where nothing has been sent, the sample wording would be untrue.
-const LIVE_ENDED: Partial<Record<NonNullable<SendState['ended']>, Ending>> = {
-  cancelled: {
-    title: 'Disconnected',
-    happened: 'You closed the connection, and the link no longer works.',
-    safe: 'Nothing was sent.',
-  },
-};
+// With a real transfer the sample's made-up counts would be untrue.
+function liveEnding({ ended, progress }: SendState): Ending | null {
+  const kept = progress.saved
+    ? `They keep the ${plural(progress.saved, 'file')} already saved. Anything unfinished is discarded.`
+    : 'Nothing was saved on their side.';
+  if (ended === 'cancelled') {
+    return {
+      title: 'You stopped it',
+      happened: 'The connection was closed, and the link no longer works.',
+      safe: kept,
+    };
+  }
+  if (ended === 'lost') {
+    return {
+      title: 'Connection lost',
+      happened: 'The direct connection dropped, and picking it up again isn’t built yet.',
+      safe: `${kept} Make a new link to send again.`,
+    };
+  }
+  if (ended === 'left') {
+    return { title: 'They disconnected', happened: 'The other side closed it.', safe: kept };
+  }
+  return null;
+}
 
 const ENDED: Record<NonNullable<SendState['ended']>, Ending> = {
   expired: {
@@ -71,9 +88,14 @@ const ENDED: Record<NonNullable<SendState['ended']>, Ending> = {
     happened: 'The link couldn’t be made or kept.',
     safe: 'Nothing was sent. Check your internet connection and try again.',
   },
+  declined: {
+    title: 'They declined',
+    happened: 'The other person did not accept the files, and the link no longer works.',
+    safe: 'Nothing was sent.',
+  },
   lost: {
     title: 'Connection lost',
-    happened: 'The direct connection dropped, and picking it up again isn’t built yet.',
+    happened: 'The direct connection dropped.',
     safe: 'Nothing was sent.',
   },
   left: {
@@ -107,7 +129,11 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
   const [state, dispatch] = useSlidingReducer(sendReducer, { ...initial, live: !!connect });
   const { step, mode, ended, confirm, live } = state;
   const [session] = useState(() => createSession<SenderLink>());
-  const busy = live && !ended && (step === 'link' || step === 'code' || step === 'connected');
+  const busy =
+    live &&
+    !ended &&
+    (step === 'link' || step === 'code' || step === 'connected' || step === 'transfer');
+  const sum = totals(state.items);
 
   useEffect(() => () => session.end(), [session]);
 
@@ -127,13 +153,18 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
   const send = (type: Exclude<SendEvent, { items: unknown } | { id: number }>['type']) => () => {
     if (type === 'codesMatch') session.get()?.approve();
     if (type === 'codesDiffer') session.get()?.reject();
-    if (type === 'confirmed') session.get()?.revoke();
+    if (type === 'confirmed') {
+      if (confirm === 'revoke') session.get()?.revoke();
+      else session.get()?.cancel();
+    }
+    if (type === 'pause') session.get()?.pause(true);
+    if (type === 'resume') session.get()?.pause(false);
     if (type === 'restart' || type === 'newLink') session.end();
     dispatch({ type } as SendEvent);
   };
   const createLink = () => {
     dispatch({ type: 'createLink' });
-    session.start(connect?.(state.askFirst, dispatch) ?? null);
+    session.start(connect?.(state.askFirst, dispatch, toOffer(state.items, state.name)) ?? null);
   };
   const app = platform === 'app';
 
@@ -149,7 +180,11 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
     ? ['Closed', 'There is no connection.']
     : step === 'code'
       ? [code, THEIRS.code[1]]
-      : THEIRS[step];
+      : live && step === 'connected'
+        ? ['Connected', 'They are looking at the list.']
+        : step === 'transfer' && state.mode === 'paused'
+          ? ['Paused', 'Nothing is moving.']
+          : THEIRS[step];
   const frame = {
     steps: names,
     // Connected without anything being sent: the Transfer step has not been reached.
@@ -190,7 +225,7 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
       {confirm === 'cancel' && step === 'connected' && (
         <Confirm
           title="Disconnect?"
-          text="The link stops working. Nothing has been sent."
+          text="The link stops working. No file has been sent."
           keep="Stay connected"
           go="Disconnect"
           onKeep={send('keep')}
@@ -200,7 +235,11 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
       {confirm === 'cancel' && step === 'transfer' && (
         <Confirm
           title="Cancel this transfer?"
-          text="They keep the 1 file already saved. The other 5 will not arrive, and the link stops working."
+          text={
+            live
+              ? `Files already saved stay with them (${state.progress.saved} so far). The rest will not arrive, and the link stops working.`
+              : 'They keep the 1 file already saved. The other 5 will not arrive, and the link stops working.'
+          }
           keep="Keep sending"
           go="Cancel transfer"
           onKeep={send('keep')}
@@ -221,7 +260,7 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
   );
 
   if (ended) {
-    const { title, happened, safe } = (live && LIVE_ENDED[ended]) || ENDED[ended];
+    const { title, happened, safe } = (live && liveEnding(state)) || ENDED[ended];
     return show(
       title,
       <>
@@ -303,11 +342,9 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
               </span>
             </span>
           </label>
-          <p className="muted">
-            {live
-              ? 'You can connect to the other person for real. Sending the files themselves isn’t built yet.'
-              : 'Sending isn’t built yet. The next screens are samples and use made-up files, not yours.'}
-          </p>
+          {!live && (
+            <p className="muted">The next screens are samples and use made-up files, not yours.</p>
+          )}
           <Actions>
             <Button primary onClick={createLink}>
               Create link
@@ -384,8 +421,7 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
               : 'Someone opened your link. You chose not to compare codes.'}
           </p>
           <p className="muted">
-            Sending the files isn’t built yet. Nothing about them has been sent, not even their
-            names.
+            They can now see the names and sizes. Nothing is sent until they accept.
           </p>
           <Connection up via={state.via} />
           <Actions>
@@ -393,9 +429,30 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
           </Actions>
         </>,
         [],
-        'Connected.',
+        'Connected. Waiting for them to accept.',
       );
-    case 'done':
+    case 'done': {
+      if (live) {
+        const all = state.progress.saved === sum.files;
+        return show(
+          all ? 'Saved on their computer' : 'Finished, with files missing',
+          <>
+            <p className="flow-big">
+              {state.progress.saved} of {sum.files}
+            </p>
+            <p className="flow-lede">
+              {all
+                ? 'Every piece matched what you sent, and their browser has saved the files.'
+                : 'Their browser saved these. The rest could not be read here or created there.'}
+            </p>
+            <Actions>
+              <Button primary onClick={send('restart')}>
+                Send something else
+              </Button>
+            </Actions>
+          </>,
+        );
+      }
       return show(
         'Saved on their computer',
         <>
@@ -416,6 +473,7 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
           </Actions>
         </>,
       );
+    }
     case 'transfer':
       break;
   }
@@ -480,8 +538,27 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
     title,
     <>
       <p>{explain}</p>
-      <SampleProgress held={mode !== 'moving'} sender />
-      <Connection up={mode !== 'lost'} />
+      {live ? (
+        <>
+          <LiveProgress
+            done={state.progress.bytes}
+            total={sum.size}
+            saved={state.progress.saved}
+            files={sum.files}
+            held={mode !== 'moving'}
+            sender
+          />
+          {state.unreadable.length > 0 && (
+            <p role="status">
+              {plural(state.unreadable.length, 'file')} changed or could not be read, and will not
+              arrive.
+            </p>
+          )}
+        </>
+      ) : (
+        <SampleProgress held={mode !== 'moving'} sender />
+      )}
+      <Connection up={mode !== 'lost'} via={live ? state.via : undefined} />
       <Actions>
         {/* One button, so focus stays on it as its label changes. */}
         {mode !== 'lost' && (

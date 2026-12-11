@@ -16,7 +16,8 @@ export type Ended =
   | 'inuse'
   | 'refused'
   | 'declined'
-  | 'cancelled';
+  | 'cancelled'
+  | 'broken';
 
 export type ReceiveState = {
   step:
@@ -38,7 +39,17 @@ export type ReceiveState = {
   live: boolean;
   code: string;
   via: Route | null;
+  /** What the sender offers, with names already made safe. Null in the sample screens. */
+  offer: Offer | null;
+  folder: { name: string; renamed: [string, string][] } | null;
+  progress: { bytes: number; saved: number; file: number };
+  /** The file a problem is about. */
+  stuck: number;
+  /** Files left out. */
+  missing: number[];
 };
+
+export type Offer = { name: string; paths: string[][]; sizes: number[] };
 
 type Plain = {
   type:
@@ -80,11 +91,19 @@ type Plain = {
     | 'checkFailed'
     | 'reopened'
     | 'allReceived'
-    | 'saved';
+    | 'saved'
+    | 'failed';
 };
 
 export type ReceiveEvent =
-  Plain | { type: 'needsApproval'; code?: string } | { type: 'route'; via: Route };
+  | Plain
+  | { type: 'needsApproval'; code?: string }
+  | { type: 'route'; via: Route }
+  | { type: 'offer'; offer: Offer }
+  | { type: 'folderReady'; folder: NonNullable<ReceiveState['folder']> }
+  | { type: 'progress'; bytes: number; saved: number; file: number }
+  | { type: 'trouble'; kind: 'disk' | 'folder' | 'corrupt'; file: number }
+  | { type: 'done'; saved: number; skipped: number[] };
 
 export const START: ReceiveState = {
   step: 'paste',
@@ -96,6 +115,11 @@ export const START: ReceiveState = {
   live: false,
   code: '',
   via: null,
+  offer: null,
+  folder: null,
+  progress: { bytes: 0, saved: 0, file: 0 },
+  stuck: 0,
+  missing: [],
 };
 
 const CONNECT_ENDINGS = {
@@ -145,8 +169,33 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
       return state.live ? { ...state, via: event.via } : state;
     case 'refused':
       return reaching ? to({ ended: 'refused' }) : state;
-    case 'senderLeft':
-      return reaching || step === 'connected' ? to({ ended: 'left' }) : state;
+    case 'senderLeft': {
+      const during = state.live && (step === 'review' || step === 'folder' || receiving);
+      return reaching || step === 'connected' || during ? to({ ended: 'left' }) : state;
+    }
+    case 'offer':
+      return step === 'connected' ? to({ step: 'review', offer: event.offer }) : state;
+    case 'folderReady':
+      return step === 'folder' ? to({ folderChosen: true, folder: event.folder }) : state;
+    case 'progress': {
+      const { bytes, saved, file } = event;
+      return receiving ? { ...state, progress: { bytes, saved, file } } : state;
+    }
+    case 'trouble': {
+      if (!receiving) return state;
+      const next = event.kind === 'folder' ? 'permission' : event.kind;
+      return to({ mode: next, stuck: event.file });
+    }
+    case 'done':
+      return receiving
+        ? to({
+            step: 'done',
+            progress: { ...state.progress, saved: event.saved },
+            missing: event.skipped,
+          })
+        : state;
+    case 'failed':
+      return to({ ended: 'broken' });
     case 'offline':
     case 'noDirect':
     case 'expired':
@@ -158,7 +207,7 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
       return step === 'review' ? to({ step: 'folder' }) : state;
     case 'decline':
       if (step === 'connected') return to({ ended: 'closed' });
-      return step === 'review' || (receiving && mode === 'return')
+      return step === 'review' || step === 'folder' || (receiving && mode === 'return')
         ? to({ ended: 'declined' })
         : state;
     case 'chooseFolder':
@@ -172,7 +221,13 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
     case 'resume':
       return receiving && mode === 'paused' ? to({ mode: 'moving' }) : state;
     case 'connectionLost':
-      if (step === 'connected') return to({ ended: 'lost' });
+      // Picking a live transfer up again is not built yet, so it ends.
+      if (
+        step === 'connected' ||
+        (state.live && (receiving || step === 'review' || step === 'folder'))
+      ) {
+        return to({ ended: 'lost' });
+      }
       return receiving && (mode === 'moving' || mode === 'paused') ? to({ mode: 'lost' }) : state;
     case 'connectionRestored':
       return receiving && mode === 'lost' ? to({ mode: 'moving' }) : state;
@@ -195,9 +250,13 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
     case 'retryFile':
       return receiving && mode === 'corrupt' ? to({ mode: 'moving' }) : state;
     case 'finishWithout':
-      return receiving && mode === 'corrupt' ? to({ mode: 'finishing', skipped: true }) : state;
+      return receiving && mode === 'corrupt'
+        ? to({ mode: state.live ? 'moving' : 'finishing', skipped: true })
+        : state;
     case 'allReceived':
-      return receiving && mode === 'moving' ? to({ mode: 'finishing' }) : state;
+      return receiving && (mode === 'moving' || mode === 'paused')
+        ? to({ mode: 'finishing' })
+        : state;
     case 'saved':
       return receiving && mode === 'finishing' ? to({ step: 'done' }) : state;
     case 'ask':

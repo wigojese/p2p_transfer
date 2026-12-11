@@ -14,6 +14,8 @@ Windows 11, Node 24, and for the desktop app Rust (MSVC), the Visual Studio C++ 
 | `npm run check` | Format check, lint, type check, tests, web builds |
 | `npm run check:rust` | Rust format check, clippy, tests |
 | `npm run test:connect` | Two real browsers (installed Chrome and Edge) connect through the built site |
+| `npm run test:transfer` | Files and folders between those browsers, compared byte for byte (`node e2e/transfer.mjs --large 1024` adds a large file) |
+| `node e2e/folder.mjs` | Same into a real folder; a person has to choose it |
 | `npm run test:native` | The Windows app's connection code connects to those browsers (needs Rust) |
 | `npm run signal` | The signaling server on its own, port 8787 (`dev` and preview already include it) |
 | `npm run build:desktop` | Debug desktop build, no installer |
@@ -22,13 +24,13 @@ Windows 11, Node 24, and for the desktop app Rust (MSVC), the Visual Studio C++ 
 ## Layout
 | Path | Holds |
 |---|---|
-| `apps/web` | Website and, later, browser transfer |
+| `apps/web` | Website and browser transfer |
 | `apps/desktop` | Tauri window and commands |
 | `packages/ui` | Colours, font and shared components |
 | `crates/transfer-core` | Rust engine: so far, connecting |
 | `packages/protocol` | Invitation, sealing, codes and message checks (TypeScript) |
 | `services/signaling` | The server that introduces the two devices |
 | `test-vectors` | Values both languages must reproduce |
-| `e2e` | Connection tests with real browsers |
+| `e2e` | Connection and transfer tests with real browsers |
 | `docs` | Requirements, design, architecture, security |
 | `poc`, `design-samples` | Experiments and design prototypes, not product code |

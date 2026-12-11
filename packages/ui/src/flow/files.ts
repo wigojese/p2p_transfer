@@ -1,4 +1,4 @@
-// What the person picked. Only names and sizes are looked at; nothing is read or sent.
+// What the person picked. Nothing is read until the other person accepts.
 
 export type Picked = { path: string; file: File };
 
@@ -20,6 +20,7 @@ export function formatSize(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
+  if (value === 1 && unit === 0) return '1 byte';
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
@@ -57,6 +58,47 @@ export function totals(items: Item[]) {
     (sum, item) => ({ files: sum.files + item.contents.length, size: sum.size + item.size }),
     { files: 0, size: 0 },
   );
+}
+
+/** What is offered to the other person: one entry per file. */
+export type Offer = {
+  name: string;
+  files: { path: string[]; size: number; modified: number; file: File }[];
+};
+
+export function toOffer(items: Item[], name: string): Offer {
+  const files = items.flatMap((item) =>
+    item.contents.flatMap(({ path, size, file }) => {
+      if (!file) return [];
+      const parts = item.folder ? [item.name, ...path.split('/')] : [item.name];
+      return [{ path: parts, size, modified: file.lastModified, file }];
+    }),
+  );
+  return { name: name.trim(), files };
+}
+
+/** The same grouping for a list that arrived from the other side. */
+export function itemsFrom(paths: string[][], sizes: number[]): Item[] {
+  const items: Item[] = [];
+  const folders = new Map<string, Item>();
+  paths.forEach((parts, i) => {
+    const [top, ...rest] = parts as [string, ...string[]];
+    const size = sizes[i]!;
+    const contents = { path: rest.join('/') || top, size };
+    if (!rest.length) {
+      items.push({ id: nextId++, name: top, folder: false, size, contents: [contents] });
+      return;
+    }
+    let item = folders.get(top);
+    if (!item) {
+      item = { id: nextId++, name: top, folder: true, size: 0, contents: [] };
+      folders.set(top, item);
+      items.push(item);
+    }
+    item.size += size;
+    item.contents.push(contents);
+  });
+  return items;
 }
 
 async function walk(entry: FileSystemEntry, prefix: string, into: Picked[]): Promise<void> {

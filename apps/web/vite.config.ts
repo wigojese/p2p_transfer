@@ -6,11 +6,12 @@ const signalingOrigin =
   process.env.VITE_SIGNALING_URL && new URL(process.env.VITE_SIGNALING_URL).origin;
 
 // SECURITY_THREAT_MODEL.md: own scripts only, no HTML built from names.
-// 'wasm-unsafe-eval' is added when hashing arrives. frame-ancestors only works as a
+// 'wasm-unsafe-eval' lets the hashing code (WebAssembly) run, and nothing else.
+// frame-ancestors only works as a
 // response header, so the host must send it (chosen in Stage 9).
 const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "img-src 'self'",
   "font-src 'self'",

@@ -1,0 +1,85 @@
+{
+  "files": [
+    {
+      "size": 0,
+      "seed": 0,
+      "blocks": [],
+      "fingerprint": "829e811dea55409deec084272df6eaec0b15856d773dd4e00f48228b7b59663a"
+    },
+    {
+      "size": 1,
+      "seed": 7,
+      "blocks": ["448bd8dd9624154a690f8e84dc52d6f633ba7cd545c4d3c9b4e0f6a2f6fa71f4"],
+      "fingerprint": "76c623042565b52744f629fc203d825a07f3e45bb4748ea988dd4d7378b4b4e3"
+    },
+    {
+      "size": 1048576,
+      "seed": 1,
+      "blocks": ["661084b5b90d02d2a225d7b04ca54f1ec558472fe1a0cabed4a40b55bb680359"],
+      "fingerprint": "e33af5ecb99c47449bf87fef0366ac19c43ef21e5436384c2d44d04dfa676c6a"
+    },
+    {
+      "size": 2097157,
+      "seed": 9,
+      "blocks": [
+        "22f5be90f0cf89556f4520f0db915b00bdbc70e4eff9c6af210be7bdd01b0aa3",
+        "22f5be90f0cf89556f4520f0db915b00bdbc70e4eff9c6af210be7bdd01b0aa3",
+        "679c62d7ca82e79980f9fd19d5904772bdedb7ceff626ca5a74306f6f55549c2"
+      ],
+      "fingerprint": "e87512ae9b48d228cb49a8089bad592739a65fb5ccbdf5787eab1d7ee01bb035"
+    }
+  ],
+  "paths": [
+    {
+      "name": "traversal",
+      "input": [["..", "a"], [".", "b"], ["a/b\\c"], ["C:", "x.txt"]],
+      "planned": [["_", "a"], ["_ (2)", "b"], ["a_b_c"], ["C_", "x.txt"]]
+    },
+    {
+      "name": "forbidden",
+      "input": [["<>:\"|?*.txt"], ["line\nbreak"], ["gpj.‮gpj.exe"], ["trail. . "], ["..."]],
+      "planned": [["_______.txt"], ["line_break"], ["gpj._gpj.exe"], ["trail"], ["_"]]
+    },
+    {
+      "name": "reserved",
+      "input": [["CON"], ["nul.txt"], ["Com1 .log"], ["LPT¹"], ["console.txt"]],
+      "planned": [["_CON"], ["_nul.txt"], ["_Com1 .log"], ["_LPT¹"], ["console.txt"]]
+    },
+    {
+      "name": "collisions",
+      "input": [
+        ["Report.pdf"],
+        ["report.PDF"],
+        ["café"],
+        ["café"],
+        ["A", "x"],
+        ["a", "x"],
+        ["A", "y"],
+        ["a"]
+      ],
+      "planned": [
+        ["Report.pdf"],
+        ["report (2).PDF"],
+        ["café"],
+        ["café (2)"],
+        ["A", "x"],
+        ["a (2)", "x"],
+        ["A", "y"],
+        ["a (3)"]
+      ]
+    },
+    {
+      "name": "long",
+      "input": [
+        [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mov"
+        ]
+      ],
+      "planned": [
+        [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mov"
+        ]
+      ]
+    }
+  ]
+}

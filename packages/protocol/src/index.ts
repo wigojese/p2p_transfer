@@ -4,3 +4,5 @@
 export * from './bytes.ts';
 export * from './crypto.ts';
 export * from './messages.ts';
+export * from './paths.ts';
+export * from './transfer.ts';

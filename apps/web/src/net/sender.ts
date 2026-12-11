@@ -1,13 +1,18 @@
 // The browser sender's side of one invitation: register, answer whoever knows the secret,
-// compare codes, approve one recipient. No file names, sizes or contents are sent.
+// compare codes, approve one recipient, then send. Nothing about the files leaves before
+// approval, and no file content before the recipient accepts.
 import {
   asSetup,
+  BLOCK,
   commitment,
+  createHasher,
   createInvitation,
   displayCode,
   fingerprintOf,
   formatLink,
+  FRAME,
   fromBase64,
+  manifestPages,
   random,
   sealer,
   shortCode,
@@ -17,7 +22,8 @@ import {
   type Setup,
 } from '@passage/protocol';
 import type { StartSender } from '@passage/ui/flow';
-import { closeSoon, connectionRoute, ICE, queue, wire } from './peer';
+import { closeSoon, connectionRoute, ICE, queue, throttle, wire } from './peer';
+import { createFileSender, type SendReport } from './send-files';
 import { openSignaling, type ServerMessage } from './signaling';
 
 const EXPIRES_AFTER = 24 * 60 * 60 * 1000;
@@ -29,13 +35,15 @@ type Peer = {
   id: number;
   pc: RTCPeerConnection;
   channel: RTCDataChannel;
+  /** File data only, so that pause and cancel never wait behind it. */
+  data: RTCDataChannel;
   rn: string;
   sn: string;
   timer: ReturnType<typeof setTimeout>;
   link?: ReturnType<typeof wire>;
 };
 
-export const startSender: StartSender = (askFirst, emit) => {
+export const startSender: StartSender = (askFirst, emit, offered) => {
   const peers = new Map<number, Peer>();
   const send = queue();
   const receive = queue();
@@ -47,6 +55,11 @@ export const startSender: StartSender = (askFirst, emit) => {
   let registered = false;
   let retries = 0;
   let expiry: ReturnType<typeof setTimeout> | undefined;
+  let accepted = false;
+  let engine: ReturnType<typeof createFileSender> | null = null;
+  const progress = throttle<{ bytes: number; saved: number }>((now) =>
+    emit({ type: 'progress', ...now }),
+  );
 
   const drop = (peer: Peer, reason?: RefusalReason) => {
     clearTimeout(peer.timer);
@@ -67,6 +80,8 @@ export const startSender: StartSender = (askFirst, emit) => {
     if (over) return;
     stop('ended');
     over = true;
+    engine?.stop();
+    progress.flush();
     clearTimeout(expiry);
     signaling?.close();
     window.removeEventListener('pagehide', end);
@@ -77,7 +92,68 @@ export const startSender: StartSender = (askFirst, emit) => {
     approved = true;
     clearTimeout(expiry);
     peer.link!.send({ t: 'approved' });
+    const files = offered.files.map(
+      (file) => [file.path, file.size, file.modified] as [string[], number, number],
+    );
+    const id = toBase64(random(16));
+    for (const page of manifestPages(id, offered.name, files)) peer.link!.send(page);
     void connectionRoute(peer.pc).then((via) => via && emit({ type: 'route', via }));
+  };
+
+  const report = (event: SendReport) => {
+    if (event.type === 'progress') return progress.push(event);
+    progress.flush();
+    if (event.type === 'allSent') emit({ type: 'allSent' });
+    else if (event.type === 'resending') emit({ type: 'resending' });
+    else if (event.type === 'unreadable') emit({ type: 'unreadable', file: event.file });
+    else if (event.type === 'done') {
+      emit({ type: 'saved', count: event.saved });
+      end();
+    } else {
+      end();
+      emit({ type: 'connectionLost' });
+    }
+  };
+
+  async function transfer(peer: Peer) {
+    const hasher = await createHasher();
+    const { data, pc } = peer;
+    if (data.readyState === 'connecting') {
+      await new Promise((open) => data.addEventListener('open', open, { once: true }));
+    }
+    if (over || holder !== peer) return;
+    data.bufferedAmountLowThreshold = 4 * BLOCK;
+    const sources = offered.files.map(({ file, size }) => ({
+      size,
+      read: (start: number, end: number) => file.slice(start, end).arrayBuffer(),
+    }));
+    const pipe = {
+      send: (frame: ArrayBuffer) => data.send(frame),
+      queued: () => data.bufferedAmount,
+      drained: () =>
+        new Promise<void>((done) => {
+          data.addEventListener('bufferedamountlow', () => done(), { once: true });
+        }),
+    };
+    const largest = Math.min(FRAME, pc.sctp?.maxMessageSize || FRAME);
+    engine = createFileSender(sources, pipe, hasher, report, largest);
+  }
+
+  /** What the recipient says once approved. */
+  const heardAfterApproval = (peer: Peer, control: Control) => {
+    if (control.t === 'accept' && !accepted) {
+      accepted = true;
+      emit({ type: 'accepted' });
+      void transfer(peer).catch(() => report({ type: 'failed' }));
+    } else if (control.t === 'cancel') {
+      const started = accepted;
+      end();
+      emit({ type: started ? 'recipientLeft' : 'declined' });
+    } else if (control.t === 'pause' || control.t === 'resume') {
+      engine?.pause(control.t === 'pause');
+      progress.flush();
+      emit({ type: control.t });
+    } else engine?.handle(control);
   };
 
   async function run() {
@@ -89,11 +165,13 @@ export const startSender: StartSender = (askFirst, emit) => {
     async function offer(id: number, rn: string) {
       const pc = new RTCPeerConnection(ICE);
       const channel = pc.createDataChannel('control');
+      const data = pc.createDataChannel('data');
       const sn = toBase64(random(16));
       const peer: Peer = {
         id,
         pc,
         channel,
+        data,
         rn,
         sn,
         timer: setTimeout(() => drop(peer), OPEN_WITHIN),
@@ -128,6 +206,8 @@ export const startSender: StartSender = (askFirst, emit) => {
             fromBase64(control.r),
           );
           if (holder === peer) emit({ type: 'recipientConnected', code: displayCode(code) });
+        } else if (approved && holder === peer) {
+          heardAfterApproval(peer, control);
         }
       };
       peer.link = wire(peer.channel, {
@@ -135,6 +215,8 @@ export const startSender: StartSender = (askFirst, emit) => {
         lost: () => {
           if (holder !== peer) return;
           const wasApproved = approved;
+          engine?.stop();
+          progress.flush();
           drop(peer);
           emit({ type: wasApproved ? 'connectionLost' : 'recipientLeft' });
         },
@@ -145,8 +227,8 @@ export const startSender: StartSender = (askFirst, emit) => {
       if (askFirst) {
         void commitment(secret).then((hash) => peer.link!.send({ t: 'commit', hash }));
       } else {
-        approve(peer);
         emit({ type: 'recipientConnected', code: '' });
+        approve(peer);
       }
     }
 
@@ -225,6 +307,14 @@ export const startSender: StartSender = (askFirst, emit) => {
       stop('revoked');
     },
     revoke: () => stop('revoked'),
+    pause: (value) => {
+      engine?.pause(value);
+      holder?.link?.send({ t: value ? 'pause' : 'resume' });
+    },
+    cancel: () => {
+      holder?.link?.send({ t: 'cancel' });
+      end();
+    },
     end,
   };
 };

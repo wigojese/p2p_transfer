@@ -24,6 +24,7 @@ describe('file lists', () => {
     expect(items[0]!.contents.map((entry) => entry.path)).toEqual(['a.raw', 'day 2/b.raw']);
     expect(totals(items)).toEqual({ files: 3, size: 10 });
     expect(formatSize(0)).toBe('0 bytes');
+    expect(formatSize(1)).toBe('1 byte');
     expect(formatSize(300 * 1024 ** 3)).toBe('300.0 GB');
   });
 

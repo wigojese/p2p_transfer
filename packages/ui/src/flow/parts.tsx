@@ -42,7 +42,8 @@ export function useSlidingReducer<S extends Screen, E extends { type: string }>(
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!moves || still || !document.startViewTransition) return show();
       document.documentElement.dataset.slide = BACKWARD.includes(event.type) ? 'back' : 'forward';
-      document.startViewTransition(() => flushSync(show));
+      // A quick second change skips the first slide, which is expected, not an error.
+      document.startViewTransition(() => flushSync(show)).ready.catch(() => {});
     },
     [reducer],
   );
@@ -290,6 +291,95 @@ export function SampleProgress({ held, sender }: { held: boolean; sender: boolea
         <div>
           <dt>Checks</dt>
           <dd>all passed</dd>
+        </div>
+      </dl>
+    </>
+  );
+}
+
+// Bytes per second over the last few seconds, or null before there is enough to say.
+function useSpeed(done: number, held: boolean) {
+  const [speed, setSpeed] = useState<number | null>(null);
+  const latest = useRef(done);
+  useEffect(() => {
+    latest.current = done;
+  }, [done]);
+  useEffect(() => {
+    if (held) return;
+    const samples: [number, number][] = [[performance.now(), latest.current]];
+    const timer = setInterval(() => {
+      samples.push([performance.now(), latest.current]);
+      if (samples.length > 8) samples.shift();
+      const [from, first] = samples[0]!;
+      const [now, last] = samples.at(-1)!;
+      setSpeed(samples.length > 2 ? Math.max(0, ((last - first) * 1000) / (now - from)) : null);
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      setSpeed(null);
+    };
+  }, [held]);
+  return held ? 0 : speed;
+}
+
+function duration(seconds: number) {
+  if (seconds < 60) return 'under a minute';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `about ${minutes} min`;
+  return `about ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** Real figures: bytes that have been checked and written, never what was merely sent. */
+export function LiveProgress({
+  done,
+  total,
+  saved,
+  files,
+  held,
+  sender,
+}: {
+  done: number;
+  total: number;
+  saved: number;
+  files: number;
+  held: boolean;
+  sender: boolean;
+}) {
+  const speed = useSpeed(done, held);
+  const percent = total ? Math.floor((done / total) * 100) : 0;
+  const amount = formatSize(done);
+  const all = formatSize(total);
+  return (
+    <>
+      <p className="flow-big">{amount}</p>
+      <p>
+        of {all} {sender ? 'received by them' : 'received'}
+      </p>
+      <ProgressMap
+        done={done}
+        total={total}
+        held={held}
+        valueText={`${percent} percent, ${amount} of ${all}`}
+      />
+      <p className="flow-key" aria-hidden="true">
+        <span data-cell="checked">Checked</span>
+        {held ? <span data-cell="held">On hold</span> : <span data-cell="moving">Moving now</span>}
+        <span data-cell="left">Still to come</span>
+      </p>
+      <dl className="flow-stats">
+        <div>
+          <dt>Speed now</dt>
+          <dd>{speed === null ? 'measuring' : `${formatSize(Math.round(speed))}/s`}</dd>
+        </div>
+        <div>
+          <dt>Time left, estimate</dt>
+          <dd>{speed ? duration((total - done) / speed) : 'unknown'}</dd>
+        </div>
+        <div>
+          <dt>{sender ? 'Files they saved' : 'Files saved'}</dt>
+          <dd>
+            {saved} of {files}
+          </dd>
         </div>
       </dl>
     </>

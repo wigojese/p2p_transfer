@@ -32,6 +32,9 @@ const guard = (busy: boolean) =>
   askBeforeLeaving(busy ? 'Leaving this page ends your link. Leave anyway?' : null);
 
 /** Sending is offered by device, never by window width. */
+const guardTransfer = (busy: boolean) =>
+  askBeforeLeaving(busy ? 'Leaving this page ends the transfer. Leave anyway?' : null);
+
 function Send({ items, onTaken }: { items: Item[]; onTaken: () => void }) {
   const canSend = useCanSend();
   // The screens keep their own copy, so a later visit starts empty.
@@ -122,7 +125,7 @@ export function App() {
         </main>
       ) : path === '/r' ? (
         <main>
-          <ReceiveFlow connect={startRecipient} />
+          <ReceiveFlow connect={startRecipient} onBusy={guardTransfer} />
         </main>
       ) : path === '/privacy' ? (
         page(<Privacy />)

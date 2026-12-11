@@ -83,5 +83,8 @@ Added beyond the list: `w-receive` (paste a link), `s-approve`, `s-mismatch`, `r
 ## Built in Stage 8
 All screens above exist in the product with sample data; `/preview` (development only) opens each by id. Dialogs are native modal dialogs; status changes are announced.
 
+## Built in Stage 10
+Review, folder, transfer, pause, finish and the problem screens now run on real files in the browser. Differences from the samples: a changed or unreadable file is skipped and listed ("Finished, with files missing"), with no offer to send a new version; a lost connection ends the transfer.
+
 ## Not covered by the prototype
 Dialog focus trapping and screen reader announcements (built and tested in Stage 8); the browser's own folder picker, permission and leave-page prompts; transfer history in the app; the "can run code" warning in `r-review`.
