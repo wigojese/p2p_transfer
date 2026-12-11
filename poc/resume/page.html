@@ -1,0 +1,163 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Resume experiment</title>
+<style>
+  body { font: 18px system-ui; margin: 2rem; max-width: 40rem; }
+  button { font: inherit; padding: 1rem 2rem; }
+</style>
+<h1>Resume experiment</h1>
+<p id="say">Waiting for the script.</p>
+<button id="allow" hidden>Allow access and continue</button>
+<script>
+  // Throwaway. Writes known data into a folder, so that what survives a closed tab can be checked.
+  const MiB = 1 << 20;
+  const opfs = new URLSearchParams(location.search).has('opfs');
+  const say = (text) => (document.getElementById('say').textContent = text);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  let dir;
+
+  function block(index) {
+    const words = new Uint32Array(MiB / 4);
+    for (let i = 0; i < words.length; i++) words[i] = Math.imul(index + 1, 2654435761) + i;
+    return new Uint8Array(words.buffer);
+  }
+  const same = (a, b) => {
+    const x = new Uint32Array(a), y = new Uint32Array(b.buffer);
+    return x.length === y.length && x.every((v, i) => v === y[i]);
+  };
+
+  function store(mode, run) {
+    return new Promise((ok, fail) => {
+      const open = indexedDB.open('resume', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kept');
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction('kept', mode);
+        const request = run(tx.objectStore('kept'));
+        tx.oncomplete = () => ok(request.result);
+        tx.onerror = () => fail(tx.error);
+      };
+    });
+  }
+
+  if (!opfs) {
+    addEventListener('dragover', (e) => e.preventDefault());
+    addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const handle = await e.dataTransfer.items[0].getAsFileSystemHandle();
+      await store('readwrite', (s) => s.put(handle, 'dir'));
+      window.dropped = true;
+    });
+  }
+
+  // Resolves once the folder from last time (or the one just dropped) can be written.
+  window.ready = async () => {
+    if (opfs) {
+      dir = await navigator.storage.getDirectory();
+      return { before: 'granted', clicked: false };
+    }
+    dir = await store('readonly', (s) => s.get('dir'));
+    const before = await dir.queryPermission({ mode: 'readwrite' });
+    if (before === 'granted') return { before, clicked: false };
+    say('Click the button. If Chrome offers "Allow on every visit", choose it.');
+    const button = document.getElementById('allow');
+    button.hidden = false;
+    await new Promise((ok) => {
+      button.onclick = async () => {
+        if ((await dir.requestPermission({ mode: 'readwrite' })) === 'granted') ok();
+      };
+    });
+    button.hidden = true;
+    return { before, clicked: true };
+  };
+
+  window.list = async () => {
+    const found = [];
+    for await (const [name, handle] of dir.entries())
+      if (handle.kind === 'file') found.push({ name, bytes: (await handle.getFile()).size });
+    return found;
+  };
+
+  window.written = 0;
+  async function append(writable, from, to) {
+    for (let i = from; i < to; i++) {
+      await writable.write(block(i));
+      window.written = i + 1;
+      if (i % 8 === 7) await sleep(150); // slow enough to close it near the middle
+    }
+  }
+
+  // Starts a file and leaves it unfinished: the script closes the page partway.
+  window.begin = async (name, blocks) => {
+    say(`Writing ${name}. The script will close this by itself.`);
+    window.written = 0;
+    const handle = await dir.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+    await append(writable, 0, blocks);
+    await writable.close();
+  };
+
+  // Reuses whatever is left of the temporary file, then writes only the rest.
+  window.resume = async (name, blocks) => {
+    say(`Trying to continue ${name}.`);
+    const out = { leftover: null, readable: false, verified: 0 };
+    let part;
+    for (const entry of await window.list())
+      if (entry.name.startsWith(name) && entry.name.endsWith('.crswap') && entry.bytes > (out.leftover?.bytes ?? 0))
+        out.leftover = entry;
+    if (out.leftover) {
+      try {
+        part = await (await dir.getFileHandle(out.leftover.name)).getFile();
+        for (let i = 0; (i + 1) * MiB <= part.size; i++) {
+          if (!same(await part.slice(i * MiB, (i + 1) * MiB).arrayBuffer(), block(i))) break;
+          out.verified = i + 1;
+        }
+        out.readable = true;
+      } catch (e) {
+        out.error = `${e.name}: ${e.message}`;
+      }
+    }
+    const handle = await dir.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+    const copyStart = performance.now();
+    if (out.verified) await writable.write(part.slice(0, out.verified * MiB));
+    out.copySeconds = (performance.now() - copyStart) / 1000;
+    await append(writable, out.verified, blocks);
+    const closeStart = performance.now();
+    await writable.close();
+    out.closeSeconds = (performance.now() - closeStart) / 1000;
+    return out;
+  };
+
+  // The fallback: finished pieces are ordinary files, joined at the end.
+  window.parts = async (name, blocks, each) => {
+    say(`Writing ${name} in pieces, then joining them.`);
+    const out = { pieces: 0, writeSeconds: 0, joinSeconds: 0 };
+    let start = performance.now();
+    for (let from = 0; from < blocks; from += each) {
+      const handle = await dir.getFileHandle(`${name}.${out.pieces++}`, { create: true });
+      const writable = await handle.createWritable();
+      for (let i = from; i < Math.min(from + each, blocks); i++) await writable.write(block(i));
+      await writable.close();
+    }
+    out.writeSeconds = (performance.now() - start) / 1000;
+    start = performance.now();
+    const joined = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    for (let i = 0; i < out.pieces; i++)
+      await joined.write(await (await dir.getFileHandle(`${name}.${i}`)).getFile());
+    await joined.close();
+    out.joinSeconds = (performance.now() - start) / 1000;
+    for (let i = 0; i < out.pieces; i++) await dir.removeEntry(`${name}.${i}`);
+    return out;
+  };
+
+  // Byte for byte, used only for the private-storage rehearsal.
+  window.check = async (name, blocks) => {
+    const file = await (await dir.getFileHandle(name)).getFile();
+    if (file.size !== blocks * MiB) return false;
+    for (let i = 0; i < blocks; i++)
+      if (!same(await file.slice(i * MiB, (i + 1) * MiB).arrayBuffer(), block(i))) return false;
+    return true;
+  };
+  window.remove = (name) => dir.removeEntry(name).catch(() => {});
+</script>

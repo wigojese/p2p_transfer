@@ -109,7 +109,7 @@ The manifest has a transfer ID and, per file, an index, path segments, size and 
 |---|---|---|
 | Network drops, page stays open | New connection, full handshake, continue from the last written block | Tested by killing the sender process; real network loss untested |
 | Sender app restarts | State and secrets from the local database; same link and recipient | Designed |
-| Recipient reloads or crashes | Finished files stay; the unfinished file restarts | Leftovers tested; resume designed |
+| Recipient reloads or crashes | Finished files stay; the unfinished file restarts | Partial data discarded on a normal close (step 9A); resume designed |
 | Computer sleeps | App asks Windows to stay awake during a transfer | Designed |
 
 A connection counts as lost after 10 s without a ping reply. Recovery builds a new connection; ICE restart is not used.

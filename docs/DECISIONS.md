@@ -108,3 +108,6 @@ Link stops working after 24 hours unaccepted and 7 days idle; revoke works at on
 
 ## 2026-12-11: Research step 9A before Stage 10 (approved)
 Experiments and documents only, for the requirement in BACKGROUND_AGENT.md: browser resume after closing the tab, Syncthing comparison, agent and local IPC design, Windows background behaviour. Hosting is still open.
+
+## 2026-12-11: Large unfinished files in the browser
+The user chose to offer both: per-file resume (A) and pieces (B), picked by the recipient. This extends the Stage 2 decision. Details in BACKGROUND_AGENT.md, approved with step 9A, together with the agent design and keeping our own engine instead of Syncthing.

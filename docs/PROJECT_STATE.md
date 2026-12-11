@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 9A (research for the background agent), in progress.
+**Current stage:** 10 (browser transfer engine), in progress.
 
 | Stage | Status |
 |---|---|
@@ -16,12 +16,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 7 Landing page and hero | Approved |
 | 8 Sending and receiving interface | Approved |
 | 9 Signaling and connection | Approved |
-| 9A Background agent research | In progress |
+| 9A Background agent research | Approved |
+| 10 Browser transfer engine | In progress |
 | All others | Not started |
 
 **Implementation:** landing page, sending and receiving screens (sample data after the file list), information pages and a desktop window with the sending screens; no transfer code. The website really connects two devices (codes, approval, refusals); the Rust engine does the same but the Windows window does not use it yet. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** finish step 9A, report, stop. Do not start Stage 10 without approval.
+**Next action:** build Stage 10, report, stop. Do not start Stage 11 without approval.
 
 **New requirement (2026-12-11):** persistent background agent, [BACKGROUND_AGENT.md](BACKGROUND_AGENT.md). It conflicts with per-file browser resume. Step 9A before Stage 10 is approved.
 

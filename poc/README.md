@@ -68,3 +68,9 @@ node run.mjs --sender native --size 256 --kill-at 0.4            # interruption
 node run.mjs --sender native --size 1024 --folder                # real folder, one click
 node run.mjs --sender native --size 1024 --folder --crash-receiver-at 0.5
 ```
+
+# Step 9A experiments
+Results and conclusions: `docs/BACKGROUND_AGENT.md`.
+
+- `resume/`: what survives closing a receiving page. `node run.mjs` (visible Chrome, real folder, a few clicks) or `node run.mjs --opfs` (unattended). Raw lines, rehearsals included, in `resume/results.jsonl`.
+- `agent/`: a stand-in background process and named pipe. `cargo build --release` with `CARGO_TARGET_DIR=D:\passage-target`, then `node run.mjs`.

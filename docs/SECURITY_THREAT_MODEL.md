@@ -122,7 +122,7 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | Browser extensions with page access | Cannot be prevented; say so | Accepted |
 | History or sync keeps the link with its `#` part | `replaceState` on load. Whether Chrome's history then drops it | Open |
 | Persisted folder permission or recipient key outlives the transfer | Delete on completion | Designed |
-| Tab closed or crashed | Finished files kept, unfinished file restarts | Tested (leftovers), Designed (resume) |
+| Tab closed or crashed | Finished files kept, unfinished file restarts | Tested: reload, tab close and browser close discard partial data (step 9A). Resume designed |
 | Chrome or Windows safety checks at `close()` may contact their vendor | Check and disclose | Open |
 
 ## 11. Desktop app risks
@@ -134,6 +134,16 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | Link kept by Windows clipboard history or cloud clipboard | Rust writes the clipboard with the exclusion flags | Open (confirm library support) |
 | Local database read by another user | DPAPI for secrets; user-profile location; "clear history" | Designed |
 | Tampered installer or update | Code signing and signed updates (Stage 15; signing costs money) | Open |
+
+### Background agent (proposed, BACKGROUND_AGENT.md)
+
+| Risk | Mitigation | Status |
+|---|---|---|
+| Another user or a remote computer controls the agent | Pipe permits only the signed-in session and refuses remote clients; no network port | Spike tested a user-only list; session limit designed, refusal untested |
+| Another program takes the pipe name first | Agent refuses to start on a taken name; window checks the owning process | First part tested in a spike; check designed |
+| A program running as the same user gives the agent commands | Windows does not separate them, and such a program can already read the files. Narrow commands, every invitation visible | Accepted |
+| Secrets now live as long as the agent | DPAPI at rest, deleted on completion, revocation or lapse | Designed |
+| Agent runs unnoticed | Tray icon while running, "quit and stop", start at login off by default | Designed |
 
 ## 12. Dependency risks
 

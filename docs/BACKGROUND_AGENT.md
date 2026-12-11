@@ -159,7 +159,7 @@ Document which operations continue automatically and which require user reconnec
 
 # Impact on the plan
 
-Written by Claude on 2026-12-11. Not part of the requirement above. Nothing here is built.
+Written by Claude on 2026-12-11. Not part of the requirement above. No product code is built.
 
 ## Already designed, not built
 | Requirement | Where |
@@ -183,14 +183,97 @@ Written by Claude on 2026-12-11. Not part of the requirement above. Nothing here
 | Syncthing comparison | Before 10 |
 | Close-window, network-loss and browser-return acceptance test | 11 and 12 |
 
-## Conflict to settle before Stage 10
-Section 5 asks that verified chunks are not sent again after the recipient closes the browser, and section 7 tests it. The approved Stage 2 decision is resume per finished file: an unfinished file restarts. A browser writes to a temporary file until the file is closed (TECH_RESEARCH section 1). Whether partial data can be recovered after closing the tab is **untested**. Stage 10 builds the chunk protocol, so this should be tried first.
+## Step 9A results (2026-12-11)
 
-## Syncthing: to research
-Options: (1) run it as a managed process, (2) control it through its REST API, (3) package it as an optional native-to-native engine, (4) reuse its ideas only, (5) our own WebRTC agent. Compare browser compatibility, large-file speed, resume, memory, CPU, packaging, maintenance, licence, security and operation. No facts collected yet. A second engine needs a clear, demonstrated benefit.
+Experiments and documents only. Approved on 2026-12-11; nothing marked proposed or designed is built. Code: `poc/resume/`, `poc/agent/`.
 
-## Step 9A, before Stage 10 (approved; documents and experiments only)
-1. Experiment: close the receiving tab partway through, reopen, and try to continue the same file.
-2. Syncthing comparison from primary sources.
-3. Agent and local IPC design, with threat model changes.
-4. Windows check: startup registration, tray, window close, shutdown, sleep.
+### 1. Resuming in the browser after closing
+
+Chrome 158, a real folder on a hard disk, 512 MiB, closed at the halfway point, one run each. Pass: at least 90% reused and the file identical.
+
+| How it was closed | Left in the folder | Reused | Click to continue | Pass |
+|---|---|---|---|---|
+| Reload | Target file, 0 bytes | Nothing | Yes | No |
+| Tab closed | Target file, 0 bytes | Nothing | Yes | No |
+| Browser closed normally | Target file, 0 bytes | Nothing | No\* | No |
+| Browser process killed | `.crswap`, 276 MB | 263 MiB, finished file identical | No\* | Yes |
+
+\* Permission remembered from an earlier click. This is not what a first-time recipient gets.
+
+- Edge 158, private storage only: reload and tab close also discard the partial data.
+- The later cases needed no click, probably because "Allow on every visit" was chosen at an earlier prompt (the choice was not observed).
+- Reading `.crswap` works after a crash, but is undocumented browser behaviour. It cannot be the plan.
+- **Pieces** (finished pieces are ordinary files, joined at the end): 8 pieces of 64 MiB took 10.4 s to write and 11.7 s to join; the result was identical. Joining needs about twice the file's space. At this rate 300 GiB would take about 2 hours to join (extrapolated, not measured).
+- A single 512 MiB file took 5.6 to 6.8 s to close.
+
+**A normal close loses the unfinished file. Section 5 cannot be met for one large file without pieces or a desktop receiver.**
+
+| Choice | Closing the browser loses | Cost |
+|---|---|---|
+| A. Keep per-file resume (approved in Stage 2) | The unfinished file | None. Add a warning before closing |
+| B. Pieces for large files | At most the current piece | About twice the space, and a join at the end |
+| C. Desktop receiver (Stage 13) | Nothing, by design | Recipient installs |
+
+**Chosen by the user (2026-12-11): offer both A and B; the recipient chooses.** Details approved with step 9A:
+- Asked on the accept screen, only for files over 4 GiB, with nothing preselected.
+- A: needs the file's size in free space; closing the browser restarts the file.
+- B: needs about twice that, joins at the end, closing loses at most the current 1 GiB piece (size untested).
+- The choice is fixed once that file starts. The page cannot check free space in the chosen folder; if joining fails, the pieces are kept so it can be retried.
+- Everyone gets a warning before closing. C stays in Stage 13.
+
+### 2. Syncthing
+
+From its documentation (written for v2.1.0; latest release seen v2.2.0, which includes a security fix). Not installed, run or measured.
+
+- Its protocol (BEP) runs over TLS 1.3 and identifies devices by certificate. The specification does not mention browsers. From general platform knowledge, not from these sources: web pages get no raw TLS socket, so a recipient's page cannot speak it.
+- Both sides must be set up: it is continuous folder synchronisation, not a one-off send.
+- REST API: API key, `127.0.0.1:8384` by default. Relays are on by default.
+- Licence MPL-2.0: shipping its program means making its source available and keeping notices (not legal advice).
+
+| | 1, 2. Run it, control by REST | 3. Optional native engine | 4. Reuse its ideas | 5. Own WebRTC agent |
+|---|---|---|---|---|
+| Browser recipient | No | No | Not applicable | Yes |
+| Large-file speed, memory, CPU | Not measured | Not measured | Not applicable | Stage 3: 10 GiB at 17.7 MB/s, about 107 MiB sender memory |
+| Resume | Keeps temporary files, 24 h by default | Same | We design it | Network drop tested in Stage 3 |
+| Packaging and maintenance | Second program to ship and update | Two engines | None extra | One engine |
+| Licence | MPL-2.0 duties | MPL-2.0 duties | None for ideas | Our dependencies |
+| Security and operation | A second listener, key and relay settings | Two attack surfaces | Ours | Ours |
+
+**Proposed:** 4 and 5. No benefit of a second engine has been demonstrated (Syncthing was not installed or measured), and it cannot serve the browser recipient. Ideas worth keeping: write to a temporary file and rename when complete (for the desktop receiver), hash every block, never write unchecked data into the destination.
+
+### 3. Passage Agent and local connection (proposed design)
+
+- One per-user process, no administrator rights, no Windows service. It owns the queue, the database, the secrets, files and connections. The window only shows state and sends commands. `transfer-core` runs inside it.
+- Started by the window through a short-lived launcher, or at login if the user turns that on (per-user `Run` key).
+- Local connection: a named pipe, one per signed-in session, with a permission list holding only that session (its logon SID), remote clients refused, and creation failing if the name already exists. The spike used the user's SID instead, which would also admit another session of the same user.
+- The window checks which process owns the pipe before trusting it: same user, and the program in our install folder; a signature check once code signing exists (Stage 15, costs money). The agent checks the client the same way. Neither check is built.
+- No localhost HTTP API: web pages and other users of the computer can reach local ports.
+- Commands are narrow: create an invitation, pause, resume, cancel, quit. No command returns file contents to the client. Creating an invitation does take file paths from the client, and the agent cannot tell whether the user really picked them. The protection is who may connect, the process check, every invitation being shown to the user, and recipient approval. A program already running as the user is not stopped (threat model).
+- Checkpoints are written as the transfer runs, so safety never depends on a shutdown message.
+
+### 4. Windows
+
+| Question | Finding | Evidence |
+|---|---|---|
+| Does a separate process outlive a crashed window? | Yes, and keeps working | Spike |
+| And if the window's whole process tree is ended? | It dies, unless started through a launcher that has exited; then it survives | Spike |
+| Only one agent? | A second one is refused by the pipe | Spike |
+| Pipe limited to the user? | One permission entry, the current user. Refusal of another account is untested | Spike |
+| Keeping awake | Request accepted. Not confirmed with `powercfg` (needs an administrator). It cannot stop lid-close or power-button sleep | Spike, Microsoft docs |
+| Start at login | Per-user `Run` key; no timing guarantee, 260 characters. **Not tried**: it changes the computer | Microsoft docs |
+| Tray, single window | Tauri has a tray feature and a single-instance plugin | Tauri docs, not built |
+| Shutdown and sign-out | Windows asks processes that have a window; what a windowless one receives is not settled | Microsoft docs |
+| Computer restart, job objects | | Not tested |
+
+Sources: docs.syncthing.net (BEP, REST, syncing, FAQ, relaying), the Syncthing LICENSE, Microsoft Learn (named pipe security, CreateNamedPipe, Run keys, SetThreadExecutionState, WM_QUERYENDSESSION), v2.tauri.app (tray, single instance, autostart).
+
+### 5. What continues by itself (section 7)
+
+| Event | Sender | Recipient | Status |
+|---|---|---|---|
+| App window closed or crashes | Agent continues | Nothing to do | Process survival tested with a stand-in; no transfer yet |
+| Network drops, page open | Reconnects | Nothing to do | Tested only by killing the sender (Stage 3); real network loss untested |
+| Recipient closes the tab or browser | Keeps the invitation | Opens the link again, may click to allow the folder, the unfinished file or piece restarts | Data loss tested; reconnecting designed |
+| Sender computer restarts | Resumes if start at login is on, otherwise when the app is opened | Page open: nothing to do | Designed |
+| Sender computer sleeps | Idle sleep prevented with permission; lid or power button still sleeps | Waits | Designed |
+| Pause all, or quit and stop | Stops | Waits | Designed |
