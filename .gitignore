@@ -8,3 +8,4 @@ target/
 .env
 .claude/settings.local.json
 poc/tauri-sender/gen/
+apps/desktop/src-tauri/gen/

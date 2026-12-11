@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 6 (scaffold and design system), design chosen (Crossing), scaffold in progress.
+**Current stage:** 7 (landing page and hero), in progress.
 
 | Stage | Status |
 |---|---|
@@ -12,12 +12,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 3 Proofs of concept | Approved |
 | 4 Threat model and architecture | Approved |
 | 5 UX and visual direction | Approved |
-| 6 Scaffold and design system | In progress: Crossing chosen |
+| 6 Scaffold and design system | Approved (Crossing) |
+| 7 Landing page and hero | In progress |
 | All others | Not started |
 
-**Implementation:** no product code. Design prototype, and throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
+**Implementation:** scaffold only (placeholder pages, shared components, a desktop shell); no transfer code. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** scaffold the project (Stage 6), then ask for approval.
+**Next action:** build Stage 7, report, and stop for approval.
 
 **Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 

@@ -44,3 +44,11 @@ Chosen over the recommended Folio. It replaces direction D. Accepted with it, as
 - Rounded shapes throughout, which Part 7.1 of the instruction lists under "avoid".
 - Pine green leads instead of 7.1's restrained blue accent.
 - **The hero grid lights in the lead green at 35%, not blue as Part 8.2 says.** Do not "fix" it back.
+
+## 2026-12-11: Scaffold (Stage 6, approved)
+- npm workspaces and one Cargo workspace. TypeScript 6.0.3, not 7: the lint tools do not support 7 yet.
+- No router library: four path routes. Never hash routing, because the receive link keeps its secret after `#`.
+- The built website carries the threat model's Content Security Policy as a meta tag. `frame-ancestors` needs a response header from the host (Stage 9).
+- Hosting requirement for Stage 9: the host must answer every path (such as `/r`, the receive link) with `index.html`. `vite preview` does this; a plain static host would return 404.
+- Desktop app: strict CSP, no global Tauri object, no plugin or core permissions, one command (`protocol_version`).
+- Identifier `dev.passage.desktop` is a placeholder; settle it with the name before any release, because it decides where app data lives.

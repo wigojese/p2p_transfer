@@ -117,15 +117,18 @@ Each side decides from its own `getStats()` and never from what the other claims
 ```
 apps/web/            website and browser transfer
 apps/desktop/        Tauri window and commands
+packages/ui/         design tokens, font and shared components
 crates/transfer-core/  Rust engine, behind one connection interface
 packages/protocol/   message types and validation (TypeScript)
 services/signaling/  the WebSocket server
 test-vectors/        sealing, hashing and path cases both languages must pass
 ```
 
+Since Stage 6: `apps/`, `packages/ui` and `crates/transfer-core` exist. `packages/protocol`, `services/signaling` and `test-vectors` are created when their stages need them.
+
 ## 9. Dependencies
 
-Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`. Web: React, Vite, TypeScript 6, hash-wasm. Exact versions are set at scaffold (Stage 6). Risks: section 12 of the threat model.
+Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`. Web: React, Vite, TypeScript 6, hash-wasm. Exact versions are pinned in the package files and lock files (set in Stage 6); engine crates are added with the code that uses them. Risks: section 12 of the threat model.
 
 ## 10. Still unproven
 

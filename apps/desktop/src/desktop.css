@@ -1,0 +1,6 @@
+.desktop {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  padding: var(--space-8);
+}

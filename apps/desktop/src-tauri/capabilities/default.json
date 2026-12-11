@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "No plugin or core permissions. Add one only when a screen needs it.",
+  "windows": ["main"],
+  "permissions": []
+}

@@ -1,0 +1,27 @@
+/* Crossing. Meaning and contrast of each colour: docs/DESIGN_SYSTEM.md */
+:root {
+  --lead: #0a6e52;
+  --on-lead: #ffffff;
+  --move: #e4590a; /* only "moving now"; never text */
+  --page: #e8f2ed;
+  --panel: #ffffff;
+  --soft: #bfe6d3;
+  --ink: #0d2a22;
+  --muted: #42605a;
+  --rule: #bcd5ca;
+  --edge: #5f8276;
+  --grid-hit: rgb(10 110 82 / 35%);
+
+  --font: 'Bricolage', system-ui, sans-serif;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --capsule: 999px;
+  --panel-radius: 40px;
+}

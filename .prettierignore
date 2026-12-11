@@ -1,0 +1,10 @@
+dist/
+target/
+gen/
+poc/
+design-samples/
+docs/
+.claude/
+*.md
+package-lock.json
+Cargo.lock

@@ -142,7 +142,7 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | webrtc-rs 0.21.3 | Release candidate; one unexplained, self-recovering disconnect in the 10 GiB run | Pin exactly, one interface around it, WebView2 fallback, interop and tamper tests on every upgrade |
 | WebView2, Chrome | Update on their own | Smoke test against current versions |
 | hash-wasm | Single maintainer | Pin; test vectors shared with Rust |
-| `chrono` (unmaintained notice) | Seen only in the Tauri experiment's lock file | Recheck at scaffold |
+| `chrono` (unmaintained notice) | Seen only in the Tauri experiment's lock file | Rechecked in Stage 6: in `Cargo.lock` but not compiled for Windows |
 | All others | Vulnerable or hijacked releases | Lock files, `cargo audit` and `npm audit` in checks, few dependencies, no install scripts unless reviewed |
 
 ## 13. Other threats
