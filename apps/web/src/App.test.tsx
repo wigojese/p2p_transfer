@@ -21,7 +21,7 @@ describe('routes', () => {
   it('moves between pages and moves focus to the new heading', () => {
     open('/');
     act(() => {
-      fireEvent.click(screen.getByRole('link', { name: 'Privacy' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Privacy details' }));
     });
     expect(window.location.pathname).toBe('/privacy');
     expect(title()).toBe('Privacy');

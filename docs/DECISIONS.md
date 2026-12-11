@@ -52,3 +52,15 @@ Chosen over the recommended Folio. It replaces direction D. Accepted with it, as
 - Hosting requirement for Stage 9: the host must answer every path (such as `/r`, the receive link) with `index.html`. `vite preview` does this; a plain static host would return 404.
 - Desktop app: strict CSP, no global Tauri object, no plugin or core permissions, one command (`protocol_version`).
 - Identifier `dev.passage.desktop` is a placeholder; settle it with the name before any release, because it decides where app data lives.
+
+## 2026-12-11: Landing page (Stage 7, approved)
+- Ported from `design-samples/v2-crossing.html` into `apps/web/src/landing/`.
+- Grid trail: at most two cells are lit. When a third would be, the oldest is cleared at once instead of finishing its 900ms fade (Part 8.2: only the active and previous cell).
+- Until Stage 8, choosing or dropping files shows the count and size and says nothing was sent. The page carries an "early preview" note; remove it only when sending and receiving work.
+- A dropped folder is named but given no size, because its contents are not read yet.
+- For Stage 8: the folder button uses a `webkitdirectory` input, and Chrome's own confirmation for it speaks of uploading (not seen in testing). Consider `showDirectoryPicker` in Chrome and Edge.
+- No footer links to documentation or source code: there is no public page for either.
+- In sideways mode the privacy picture and text sit side by side so the section fits short windows.
+
+### Claims on the page that must be verified before publishing
+Checked piece by piece; nothing uploaded to cloud storage; direct or not at all (no relay); encrypted; the server sees no file names or contents; each side sees the other's IP address; continues from the last checked piece after a drop; finished files kept if the receiving tab closes; the app sends in the background and continues after a restart; recipients install nothing; receiving large files in Chrome or Edge; Windows 11.

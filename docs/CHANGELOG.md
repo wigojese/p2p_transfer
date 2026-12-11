@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 7: landing page with the interactive 40px grid, file and folder selection, and sideways travel.
 - Stage 6 scaffold: web app, desktop shell, shared UI package, Rust workspace, lint, format and tests.
 - Crossing chosen; design system rewritten for it.
 - Stage 6 opened with three design samples (Tiles, Crossing, Folio).

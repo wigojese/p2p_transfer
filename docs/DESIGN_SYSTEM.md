@@ -40,7 +40,7 @@ Bricolage Grotesque (OFL, self-hosted), weights 200 to 800. Headlines 800 with t
 | Progress map | 150 dots (30 per row, 20 on phones): lead checked, orange moving, ink outline on hold, rule remaining |
 | Problem | Ink "!" circle, what happened, what is safe, what to do |
 
-## Movement (behaviour Stage 7 must keep)
+## Movement (built in Stage 7, `apps/web/src/landing/`)
 - Sideways travel only with a fine pointer, at least 900×640, motion allowed, **and every panel fitting the window**; otherwise ordinary vertical scrolling. Panel sizes are capped by window height.
 - A route bar shows the sections; the dot sits on each stop and travels between them.
 - Keyboard focus brings its panel into view. Only `:focus-visible`: scrolling on mouse press loses the click.

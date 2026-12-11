@@ -103,7 +103,7 @@ Numbers marked * are proposed targets, to be confirmed by measurement in Stage 3
 - **NFR-07 Accessibility:** keyboard use, visible focus, semantic markup, announced progress, sufficient contrast, reduced motion. Proposed standard: WCAG 2.2 AA.
 - **NFR-08 Responsive** with no sideways scrolling at 320, 360, 390, 768, 1024, 1440px and wider, in portrait and landscape, with adequate touch targets and no hover-only controls.
 - **NFR-09 Maintainability:** TypeScript strict mode, explicit Rust error handling, tests and linting, justified dependencies only.
-- **NFR-10 Design:** direction D (see [DECISIONS.md](DECISIONS.md)); light, original, no dashboard layouts.
+- **NFR-10 Design:** the Crossing design (see [DECISIONS.md](DECISIONS.md)); light, original, no dashboard layouts.
 
 ## 7. Compatibility targets
 

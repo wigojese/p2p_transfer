@@ -22,14 +22,17 @@ export function Link({
   to,
   children,
   current,
+  className,
 }: {
   to: string;
   children: ReactNode;
   current?: boolean;
+  className?: string;
 }) {
   return (
     <a
       href={to}
+      className={className}
       aria-current={current ? 'page' : undefined}
       onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;

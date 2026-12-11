@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 7 (landing page and hero), in progress.
+**Current stage:** 8 (sending and receiving interface), in progress.
 
 | Stage | Status |
 |---|---|
@@ -13,12 +13,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 4 Threat model and architecture | Approved |
 | 5 UX and visual direction | Approved |
 | 6 Scaffold and design system | Approved (Crossing) |
-| 7 Landing page and hero | In progress |
+| 7 Landing page and hero | Approved |
+| 8 Sending and receiving interface | In progress |
 | All others | Not started |
 
-**Implementation:** scaffold only (placeholder pages, shared components, a desktop shell); no transfer code. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
+**Implementation:** landing page, shared components and a desktop shell; the other web pages are placeholders; no transfer code. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** build Stage 7, report, and stop for approval.
+**Next action:** build Stage 8.
 
 **Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 
