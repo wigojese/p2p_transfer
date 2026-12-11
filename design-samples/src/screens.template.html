@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:; frame-src 'self' file:">
+<title>Passage (working name): screens and flows</title>
+<style>
+@font-face{font-family:Schibsted;src:url(data:font/woff2;base64,{{schibsted}}) format("woff2");font-weight:400 900}
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#f3f4f2;--panel:#fff;--ink:#121419;--muted:#545963;--rule:#d6d9d5;--edge:#7b808a;--blue:#2340dd;--red:#d3102f;--hit:rgba(35,64,221,.35)}
+body{background:#e4e6e3;color:var(--ink);font:16px/1.5 Schibsted,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+ul,ol{list-style:none}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+h1,h2,h3{line-height:1.1;overflow-wrap:break-word}
+[hidden]{display:none!important}
+
+/* prototype chrome: not part of the product */
+.bar{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--rule);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font:14px/1.4 system-ui,sans-serif}
+.bar p{font-weight:700;margin-right:auto}
+.bar select,.bar button{min-height:44px;padding:0 12px;border:1px solid var(--edge);background:#fff}
+.bar button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.bar select{max-width:100%}
+.note{max-width:1200px;margin:14px auto 0;padding:0 16px;font:14px/1.5 system-ui,sans-serif;color:#3d414a;min-height:21px}
+#stage{padding:16px}
+#phone{display:block;margin:0 auto;width:390px;max-width:100%;height:760px;border:1px solid var(--edge);background:#fff}
+body.embed{background:var(--bg)}
+body.embed .bar,body.embed .note{display:none}
+body.embed #stage{padding:0}
+
+/* frames */
+.frame{max-width:980px;margin:0 auto;background:var(--bg);border:1px solid var(--edge);container-type:inline-size}
+.frame.page{max-width:1600px}
+.chrome{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--rule);font-size:13px;color:var(--muted);min-height:40px}
+.chrome .url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--rule);padding:2px 10px}
+.chrome .win{margin-left:auto;letter-spacing:6px}
+body.embed .frame{border:0}
+
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;text-decoration:none}
+.top{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap;padding:18px clamp(18px,4vw,40px)}
+.top .logo{margin-right:auto}
+.top a:not(.logo),.linkish{min-height:44px;display:inline-flex;align-items:center;background:none;border:0;text-decoration:underline;text-underline-offset:4px;font-size:15px}
+
+/* the product */
+.view{padding:clamp(20px,5vw,56px) clamp(18px,5vw,64px) 56px;min-height:560px}
+.view h1{font-size:clamp(34px,6vw,60px);font-weight:900;letter-spacing:-.04em;margin-bottom:18px;max-width:18ch}
+.view h2{font-size:22px;font-weight:800;margin:28px 0 8px}
+.lede{font-size:19px;max-width:46ch;margin-bottom:24px}
+.muted{color:var(--muted);font-size:15px;max-width:62ch}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border:1px solid var(--ink);background:transparent;font-weight:600;font-size:15px;text-decoration:none;text-align:center}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:hover{filter:brightness(.92)}
+.btn.small{min-height:44px;padding:0 14px}
+
+.drop{background:var(--blue);color:#fff;position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:16px;min-height:360px;padding:clamp(22px,5vw,44px)}
+.drop::before{content:"";position:absolute;top:0;left:0;width:80px;height:80px;background:var(--red)}
+.drop strong{font-size:clamp(32px,5vw,54px);font-weight:850;letter-spacing:-.04em;line-height:1;margin-top:80px}
+.drop .btn{background:#fff;border-color:#fff;color:var(--blue)}
+.drop .row{margin:0}
+.drop :focus-visible{outline-color:#fff}
+
+.files{border-top:2px solid var(--ink);max-width:720px}
+.files li{display:flex;gap:12px;align-items:center;min-height:52px;border-bottom:1px solid var(--rule);min-width:0}
+.files .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.files .size,.files .st{color:var(--muted);white-space:nowrap;font-size:15px}
+.ico{flex:none;width:18px;height:20px;color:var(--blue)}
+.total{display:flex;justify-content:space-between;gap:16px;font-weight:800;padding:14px 0;max-width:720px}
+
+.big{font-size:clamp(64px,13vw,132px);font-weight:900;letter-spacing:-.055em;line-height:.92}
+.big small{font-size:.3em;letter-spacing:-.02em;margin-left:.25em}
+.map{display:grid;grid-template-columns:repeat(30,1fr);gap:2px;margin:22px 0 12px;max-width:720px}
+.map i{aspect-ratio:1;background:var(--rule)}
+.map i.v{background:var(--blue)}
+.map i.r{background:var(--red)}
+.map i.h{background:var(--panel);box-shadow:inset 0 0 0 2px var(--ink)}
+.key{display:flex;gap:8px 20px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.key i{display:inline-block;width:11px;height:11px;margin-right:7px;background:var(--rule)}
+dl.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:24px 0;max-width:720px}
+dl.stats dt{font-size:13px;color:var(--muted)}
+dl.stats dd{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.status{display:flex;gap:10px;align-items:center;font-weight:800;font-size:20px;margin-bottom:12px}
+.conn{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:600;font-size:15px}
+.conn svg{flex:none;color:var(--blue)}
+.mark{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;background:var(--ink);color:#fff;font-weight:800;font-size:15px}
+
+.code{font-size:clamp(56px,14vw,128px);font-weight:900;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;margin:8px 0 20px;white-space:nowrap}
+.field{display:block;margin-top:22px;max-width:520px}
+.field span{display:block;font-weight:700;margin-bottom:6px;font-size:15px}
+.field input{width:100%;min-height:48px;padding:0 12px;border:1px solid var(--edge);background:#fff}
+.check{display:flex;gap:12px;align-items:flex-start;margin-top:22px;max-width:620px}
+.check input{width:24px;height:24px;accent-color:var(--blue);flex:none}
+.check b{display:block}
+.panel{background:var(--panel);border:1px solid var(--rule);border-left:6px solid var(--ink);padding:18px 20px;margin-top:24px;max-width:720px}
+.panel h2{margin-top:0;font-size:18px}
+.dialog{background:var(--panel);border:2px solid var(--ink);padding:28px;max-width:520px;margin:40px auto}
+.dialog h1{font-size:30px}
+.toast{margin-top:28px;max-width:360px;background:#fff;border:1px solid var(--edge);padding:14px 16px;font-size:14px}
+
+.scroll{overflow-x:auto;max-width:860px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:12px 14px 12px 0;border-bottom:1px solid var(--rule)}
+
+/* landing page */
+.hero{position:relative;isolation:isolate;overflow:hidden}
+.grid{position:absolute;inset:0;z-index:-1;pointer-events:none;display:grid;grid-auto-rows:40px;align-content:start;overflow:hidden;
+  -webkit-mask-image:radial-gradient(ellipse at center,#000 20%,transparent 85%);mask-image:radial-gradient(ellipse at center,#000 20%,transparent 85%)}
+.grid i{width:40px;height:40px;border:solid rgba(128,128,128,.08);border-width:0 1px 1px 0}
+.herocols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;align-items:end;padding:32px clamp(18px,4vw,64px) 56px}
+.hero h1{font-size:clamp(56px,11cqw,150px);font-weight:900;letter-spacing:-.055em;line-height:.9;margin-bottom:28px;pointer-events:none}
+.hero h1 b{display:block;font-weight:inherit}
+.hero .lede{pointer-events:none}
+.phoneonly{display:none}
+.nosend .hero .drop,.nosend a.send{display:none}
+.nosend .phoneonly{display:block}
+.nosend .herocols{grid-template-columns:minmax(0,1fr)}
+.sec{padding:64px clamp(18px,4vw,64px) 0}
+.sec h2{font-size:clamp(28px,4cqw,44px);font-weight:900;letter-spacing:-.03em;margin:0 0 20px;max-width:20ch}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;counter-reset:s}
+.steps li{border-top:2px solid var(--ink);padding-top:14px}
+.steps b{display:block;font-size:19px;margin-bottom:6px}
+.steps li::before{counter-increment:s;content:counter(s);display:block;font-size:44px;font-weight:900;color:var(--blue);line-height:1}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px}
+.band{margin-top:72px;background:var(--blue);color:#fff;padding:56px clamp(18px,4vw,64px)}
+.band p{max-width:52ch;margin-bottom:24px;font-size:19px}
+.band h2{font-size:clamp(28px,4cqw,44px);font-weight:900;margin-bottom:16px}
+.band .btn{background:#fff;border-color:#fff;color:var(--blue)}
+.band :focus-visible{outline-color:#fff}
+footer{display:flex;flex-wrap:wrap;gap:4px 28px;padding:36px clamp(18px,4vw,64px);font-size:15px}
+footer a{min-height:44px;display:inline-flex;align-items:center}
+
+@container (max-width:760px){
+  .herocols,.pair,.steps{grid-template-columns:minmax(0,1fr)}
+  dl.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .top a.opt{display:none}
+}
+@container (max-width:620px){
+  .map{grid-template-columns:repeat(20,1fr)}
+  .row .btn{flex:1 1 100%}
+  .files .st{display:none}
+  table,tbody,tr,td{display:block;width:100%}
+  tr:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  tr{border-top:2px solid var(--ink);padding:12px 0}
+  td{border:0;padding:2px 0}
+  td:first-child{font-weight:800}
+  td:nth-child(2)::before{content:"Can see: ";font-weight:700}
+  td:nth-child(3):not(:empty)::before{content:"Never gets: ";font-weight:700}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <p>Design sample. No files are read or sent.</p>
+  <select id="pick" aria-label="Screen"></select>
+  <button id="prev" type="button">Previous</button>
+  <button id="next" type="button">Next</button>
+  <button id="narrow" type="button" aria-pressed="false">Phone width</button>
+</header>
+<p class="note" id="note"></p>
+<main id="stage"></main>
+
+<script>
+const query=new URLSearchParams(location.search);
+const embed=query.has('embed');
+/* offer sending by device, never by window width; ?phone imitates a phone */
+const noSend=query.has('phone')||navigator.userAgentData?.mobile===true||!matchMedia('(any-pointer: fine)').matches;
+const LOGO='<span class="logo"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#2340dd" d="M0 0h11v11H0zM13 13h11v11H13zM0 13h11v11H0z"/><path fill="#d3102f" d="M13 0h11v11H13z"/></svg>Passage</span>';
+const FILE='<svg class="ico" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 1h9l5 5v13H2z"/><path d="M11 1v5h5"/></svg>';
+const DIR='<svg class="ico" viewBox="0 0 18 20" fill="currentColor" aria-hidden="true"><path d="M0 3h7l2 3h9v12H0z"/></svg>';
+const FILES=[[0,'Ceremony master.mov','118.4 GB'],[0,'Reception master.mov','96.0 GB'],[1,'Color graded timeline, 214 files','61.7 GB'],[1,'Audio stems, 36 files','21.3 GB'],[0,'Stills.zip','1.8 GB'],[0,'Delivery notes.pdf','2.1 MB']];
+
+const row=(...b)=>`<div class="row">${b.join('')}</div>`;
+const go=(to,label,primary)=>`<button type="button" class="btn${primary?' p':''}" data-go="${to}">${label}</button>`;
+const act=(label,primary)=>`<button type="button" class="btn${primary?' p':''}" data-act>${label}</button>`;
+const files=(status=[],remove)=>`<ul class="files">${FILES.map((f,i)=>`<li>${f[0]?DIR:FILE}<span class="name">${f[1]}</span>${status[i]?`<span class="st">${status[i]}</span>`:''}<span class="size">${f[2]}</span>${remove?`<button type="button" class="linkish" data-act aria-label="Remove ${f[1]}">Remove</button>`:''}</li>`).join('')}</ul><div class="total"><span>6 items</span><span>299.2 GB</span></div>`;
+const conn=(text='Direct connection, encrypted')=>`<p class="conn"><svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path fill="currentColor" d="M0 3h8v8H0zM20 3h8v8h-8zM9 6h10v2H9z"/></svg><span>${text}</span><button type="button" class="linkish" data-go="w-privacy">Details</button></p>`;
+const view=(html)=>`<div class="view">${html}</div>`;
+const problem=(title,happened,safe,actions)=>view(`<span class="mark" aria-hidden="true">!</span><h1>${title}</h1><p class="lede">${happened}</p><p class="muted">${safe}</p>${actions?row(...actions):''}`);
+
+const reviewView=(next)=>view(`<h1>Ready to send</h1>${files([],true)}<p class="muted">Names and sizes only. Nothing is read or uploaded yet.</p>${row(go(next,'Continue',true),act('Add more'))}`);
+const inviteView=(next,back)=>view(`<h1>Who can receive it?</h1><p class="lede">One person, with a link only you create.</p>
+  <label class="field"><span>Your name (optional)</span><input type="text" value="Nino" autocomplete="off"></label><p class="muted">They see this as a name you typed. It is not verified.</p>
+  <label class="check"><input type="checkbox" checked><span><b>Ask me before sending</b><span class="muted">You compare a code with them first. If you turn this off, whoever opens the link first gets the files.</span></span></label>
+  ${row(go(next,'Create link',true),go(back,'Back'))}`);
+const approveView=(next)=>view(`<h1>Someone opened your link</h1><p class="lede">Ask them to read you the code on their screen. Does it match this one?</p>
+  <p class="code" aria-label="Code 4 8 2, 9 1 3">482 913</p>
+  <p class="muted">Check by phone or in person. They cannot see your file names yet.</p>
+  ${row(go(next,'It matches, send',true),go('s-mismatch','It doesn’t match'))}`);
+
+/* One transfer view in several states, as the product will build it. */
+function transfer(role,state){
+  const web=role==='web', sending=role==='send'||web;
+  const done=92, arriving=state==='moving'?2:0, held=(state==='paused'||state==='lost')?2:0;
+  const cells=Array.from({length:150},(_,i)=>`<i class="${i<done?'v':i<done+arriving?'r':i<done+arriving+held?'h':''}"></i>`).join('');
+  const head={moving:sending?'Sending':'Receiving',paused:'Paused',lost:'Connection interrupted. Reconnecting…'}[state];
+  const buttons={
+    moving:[go(sending?'s-paused':'r-paused','Pause'),go(sending?'s-cancel':'r-cancel','Cancel transfer'),go(sending?'s-lost':'r-lost','Sample: connection drops'),go(sending?'s-finishing':'r-finishing','Sample: all data arrives')],
+    paused:[go(sending?'s-sending':'r-receiving','Resume',true),go(sending?'s-cancel':'r-cancel','Cancel transfer')],
+    lost:[go(sending?'s-sending':'r-receiving','Sample: connection returns'),go(sending?'s-cancel':'r-cancel','Cancel transfer')]}[state];
+  const explain={
+    moving:sending?'Keep this computer on. The app asks Windows not to sleep while sending.':'Keep this tab open. If it closes, the unfinished file starts again; saved files are kept.',
+    paused:'Nothing is lost. Both sides keep their place while the app and tab stay open.',
+    lost:'Nothing to do. It continues from the last saved piece when the connection returns.'}[state];
+  return view(`<div role="status"><p class="status">${state==='moving'?'':'<span class="mark" aria-hidden="true">'+(state==='paused'?'II':'!')+'</span>'}${head}</p></div>
+    <div class="big">184.6<small>GB</small></div>
+    <p>of 299.2 GB ${sending?'received by them':'received'}</p>
+    <div class="map" role="progressbar" aria-label="Transfer progress" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100" aria-valuetext="62 percent, 184.6 of 299.2 gigabytes">${cells}</div>
+    <p class="key" aria-hidden="true"><span><i style="background:var(--blue)"></i>Checked</span>${state==='moving'?'<span><i style="background:var(--red)"></i>Moving now</span>':'<span><i style="box-shadow:inset 0 0 0 2px var(--ink);background:#fff"></i>On hold</span>'}<span><i></i>Still to come</span></p>
+    <dl class="stats">
+      <div><dt>Speed now</dt><dd>${state==='moving'?'12 MB/s':'0 MB/s'}</dd></div>
+      <div><dt>Time left, estimate</dt><dd>${state==='moving'?'about 2 h 40 min':'unknown'}</dd></div>
+      <div><dt>${sending?'Files they saved':'Files saved'}</dt><dd>1 of 6</dd></div>
+      <div><dt>Checks</dt><dd>all passed</dd></div>
+    </dl>
+    ${state==='lost'?conn('No connection right now'):conn()}
+    <p class="muted" style="margin-top:14px">${web?'Keep this tab open. A reload or close ends the transfer.':explain}</p>${row(...(web?[act('Pause'),act('Cancel transfer')]:buttons))}`);
+}
+
+const SCREENS=[
+/* sender: Windows app */
+['s-select','Sender app','Choose files','2','app',()=>view(`<div class="drop"><strong>Drop your files here.</strong>${row(go('s-review','Choose files'),go('s-review','Choose a folder'))}</div>`)],
+['s-review','Sender app','Review the list','3','app',()=>reviewView('s-invite')],
+['s-invite','Sender app','Create the link','4','app',()=>inviteView('s-waiting','s-review')],
+['s-waiting','Sender app','Waiting for them','5','app',()=>view(`<h1>Send them this link</h1>
+  <label class="field"><span>Private link</span><input type="text" readonly value="https://example.invalid/r#1.sample-room.sample-secret"></label>
+  ${row(act('Copy link',true),go('s-approve','Sample: they connect'))}
+  <p class="muted" style="margin-top:24px">Anyone who can read the message with this link can use it. It stops working tomorrow at 14:20 if nobody has accepted.</p>
+  <div class="panel"><h2>Keep this computer on and the app open</h2><p class="muted">If you chose “Ask me before sending”, stay nearby to approve them.</p></div>
+  ${row(go('s-revoke','Revoke link'))}`)],
+['s-revoke','Sender app','Revoke the link','','app',()=>`<div class="view"><div class="dialog" role="dialog" aria-labelledby="rv"><h1 id="rv">Revoke this link?</h1><p class="muted">It stops working at once. Anything already received stays with them.</p>${row(go('s-select','Revoke link'),go('s-waiting','Keep it',true))}</div></div>`],
+['s-approve','Sender app','Approve the recipient','8 (sending flow)','app',()=>approveView('s-sending')],
+['s-mismatch','Sender app','Code did not match','','app',()=>problem('Nothing was sent','The connection was closed and the link no longer works.','Someone else may have seen your link. Make a new one and share it another way.',[go('s-invite','Make a new link',true)])],
+['s-sending','Sender app','Sending','10','app',()=>transfer('send','moving')],
+['s-paused','Sender app','Paused','11','app',()=>transfer('send','paused')],
+['s-lost','Sender app','Reconnecting','12','app',()=>transfer('send','lost')],
+['s-cancel','Sender app','Confirm cancel','','app',()=>`<div class="view"><div class="dialog" role="dialog" aria-labelledby="sc"><h1 id="sc">Cancel this transfer?</h1><p class="muted">They keep the 1 file already saved. The other 5 will not arrive, and the link stops working.</p>${row(go('s-select','Cancel transfer'),go('s-sending','Keep sending',true))}</div></div>`],
+['s-quit','Sender app','Closing during a transfer','','app',()=>`<div class="view"><div class="dialog" role="dialog" aria-labelledby="sq"><h1 id="sq">Quit while sending?</h1><p class="muted">Sending stops. Open the app again and it continues with the same link. It lapses after 7 days without activity.</p>${row(go('s-select','Quit'),go('s-sending','Keep sending',true))}</div></div>`],
+['s-finishing','Sender app','Waiting for them to save','13','app',()=>view(`<div role="status"><p class="status">Everything is sent</p></div><h1>They are finishing the save</h1><p class="lede">Their browser is writing the last file to disk. This can take a while for large files.</p><p class="muted">Keep the app open until it says saved.</p>${row(go('s-done','Sample: they finish'))}`)],
+['s-done','Sender app','Completed','14','app',()=>view(`<h1>Saved on their computer</h1><div class="big">299.2<small>GB</small></div><p class="lede">6 items. Every piece matched what you sent.</p>${files(['Saved','Saved','Saved','Saved','Saved','Saved'])}${row(go('s-select','Send something else',true))}<div class="toast"><b>Passage</b><br>Transfer finished. 299.2 GB saved. (Windows notification)</div>`)],
+['s-changed','Sender app','A file changed','15','app',()=>problem('A file changed while sending','Reception master.mov was changed on this computer after sending started.','Mixing old and new parts would damage it, so that file stopped. Files already saved are fine.',[go('s-sending','Send the new version from the start',true),go('s-sending','Skip this file')])],
+['b-review','Sender in browser','Review the list','3','web',()=>reviewView('b-invite')],
+['b-invite','Sender in browser','Create the link','4','web',()=>inviteView('s-browser','b-review')],
+['s-browser','Sender in browser','Waiting for them','5','web',()=>view(`<h1>Keep this tab open</h1><p class="lede">You are sending from the browser. If you reload or close this tab, the transfer ends and you need a new link.</p>
+  <label class="field"><span>Private link</span><input type="text" readonly value="https://example.invalid/r#1.sample-room.sample-secret"></label>
+  ${row(act('Copy link',true),go('b-approve','Sample: they connect'),act('Revoke link'))}<p class="muted" style="margin-top:24px">For very large files, the <button type="button" class="linkish" data-go="w-download">Windows app</button> can resume after a restart.</p>`)],
+
+['b-approve','Sender in browser','Approve the recipient','8 (sending flow)','web',()=>approveView('b-sending')],
+['b-sending','Sender in browser','Sending','10','web',()=>transfer('web','moving')],
+
+/* recipient: Chrome or Edge */
+['r-compat','Recipient','Browser not supported','16','web',()=>problem('Open this link in Chrome or Edge','This browser can’t save large files straight to your disk. That includes Firefox, Safari and every browser on iPhone and iPad.','Nothing has connected yet. Copy the link and open it on a computer with Chrome or Edge.',[act('Copy link',true)])],
+['r-landing','Recipient','Opening the link','6','web',()=>view(`<h1>Someone wants to send you files</h1><p class="lede">Press Connect to reach their computer. You will see what it is before anything is saved.</p>
+  <p class="muted">Connecting shows them your IP address. Only continue if you were expecting this. On a phone, receiving has not been tested.</p>
+  ${row(go('r-connecting','Connect',true),go('w-privacy','Privacy and connection details'))}`)],
+['r-connecting','Recipient','Connecting','9','web',()=>view(`<div role="status"><p class="status">Connecting directly…</p></div><h1>Reaching their computer</h1><p class="muted">This usually needs a few seconds. Their computer must be on with Passage open.</p>${row(go('r-code','Sample: connected'),go('r-landing','Cancel'),go('r-offline','Sample: sender not there'))}`)],
+['r-code','Recipient','Waiting for approval','','web',()=>view(`<h1>Read this code to the sender</h1><p class="code" aria-label="Code 4 8 2, 9 1 3">482 913</p><div role="status"><p class="status">Waiting for them to approve…</p></div><p class="muted">Say it by phone or in person. Nothing about the files is shown until they approve.</p>${row(go('r-review','Sample: they approve'),go('r-refused','Sample: they refuse'))}`)],
+['r-review','Recipient','Accept or decline','7','web',()=>view(`<h1>Nino wants to send you 299.2 GB</h1><p class="muted">“Nino” is a name the sender typed. It is not verified.</p>${files()}<p class="muted">You need 299.2 GB of free space. A transfer this size can take hours. The estimate appears once data moves.</p>${conn()}${row(go('r-folder','Accept and choose folder',true),go('r-declined','Decline'))}`)],
+['r-folder','Recipient','Choose where to save','8','web',()=>view(`<h1>Saving to D:\\Footage</h1><p class="lede">Chrome asks you to let this page edit the folder. Choose “Allow”.</p>
+  <div class="panel"><h2>One name is already taken</h2><p class="muted">Delivery notes.pdf exists, so the new one is saved as Delivery notes (2).pdf. Nothing is overwritten.</p></div>
+  <p class="muted" style="margin-top:20px">If Chrome refuses a folder, pick or create another one, for example inside Downloads.</p>${row(go('r-receiving','Start receiving',true),act('Choose another folder'))}`)],
+['r-receiving','Recipient','Receiving','10','web',()=>transfer('recv','moving')],
+['r-paused','Recipient','Paused','11','web',()=>transfer('recv','paused')],
+['r-lost','Recipient','Reconnecting','12','web',()=>transfer('recv','lost')],
+['r-cancel','Recipient','Confirm cancel','','web',()=>`<div class="view"><div class="dialog" role="dialog" aria-labelledby="rc"><h1 id="rc">Cancel this transfer?</h1><p class="muted">The 1 saved file stays in your folder. The unfinished file is discarded.</p>${row(go('r-declined','Cancel transfer'),go('r-receiving','Keep receiving',true))}</div></div>`],
+['r-finishing','Recipient','Finishing','13','web',()=>view(`<div role="status"><p class="status">All data received and checked</p></div><h1>Saving to your folder</h1><p class="lede">Chrome is finishing the files. Large files can take a while, and there is no way to measure how long.</p><div class="panel"><h2>Don’t close this tab yet</h2><p class="muted">Files are only saved once this finishes.</p></div>${row(go('r-done','Sample: finished'))}`)],
+['r-done','Recipient','Completed','14','web',()=>view(`<h1>Saved to D:\\Footage</h1><div class="big">299.2<small>GB</small></div><p class="lede">Checked and saved. You can close this tab.</p>${files(['Saved','Saved','Saved','Saved','Saved','Saved'])}<p class="muted">Checked means each piece matched what the sender sent. It does not mean the files are safe to open.</p>`)],
+['r-return','Recipient','Back after a closed tab','','web',()=>view(`<h1>Pick up where you left off</h1><p class="lede">1 file is saved. Reception master.mov was not finished and starts again from the beginning.</p>
+  <div class="panel"><h2>A leftover file may be in your folder</h2><p class="muted">Reception master.mov.crswap holds the unfinished part. Chrome made it, and you can delete it.</p></div>${row(go('r-receiving','Allow folder and continue',true),go('r-declined','Stop here'))}`)],
+['r-declined','Recipient','Declined or cancelled','','web',()=>problem('Nothing more will arrive','You ended this transfer and the sender has been told.','Files already saved stay in your folder.',[])],
+['r-refused','Recipient','Sender refused','15','web',()=>problem('The sender didn’t approve','No files were sent to you.','If you were expecting them, ask the sender for a new link.',[])],
+['r-offline','Recipient','Sender not connected','15','web',()=>problem('The sender isn’t connected','Their computer is off, Passage is closed, or the link has already ended. We can’t tell which.','Nothing was saved. Ask them to open Passage, then try again.',[go('r-connecting','Try again',true)])],
+['r-expired','Recipient','Link expired','15','web',()=>problem('This link has expired','It was not accepted within 24 hours.','Nothing was saved. Ask the sender for a new link.',[])],
+['r-revoked','Recipient','Link revoked','15','web',()=>problem('The sender withdrew this link','It no longer gives access.','Anything already saved stays with you.',[])],
+['r-inuse','Recipient','Link already in use','15','web',()=>problem('This link is already in use','Another browser accepted it first.','Tell the sender. If it wasn’t you, they should revoke it.',[])],
+['r-nodirect','Recipient','No direct connection','15','web',()=>problem('A direct connection isn’t possible here','One of the two networks blocks it. This is common on work, school and some mobile networks.','Nothing was saved. Try another network on either side, such as home Wi-Fi. Passage does not route files through a relay.',[go('r-connecting','Try again',true),go('w-privacy','Connection details')])],
+['r-disk','Recipient','Disk full','15','web',()=>problem('Not enough space on this drive','Reception master.mov needs 96.0 GB and D: has 40 GB free.','The 1 saved file is safe. Free up space and continue; the unfinished file starts again.',[go('r-receiving','I freed space, continue',true),go('r-folder','Choose another drive')])],
+['r-permission','Recipient','Folder lost','15','web',()=>problem('Can’t reach your folder','The drive was removed or Chrome no longer has permission to D:\\Footage.','Saved files stay where they are. Reconnect the drive, then allow access again.',[go('r-receiving','Allow access',true)])],
+['r-corrupt','Recipient','Check failed','15','web',()=>problem('A file didn’t pass its check','Stills.zip kept arriving damaged, so it was not saved.','The other files are unaffected.',[go('r-receiving','Try this file again',true),go('r-done','Finish without it')])],
+
+/* website */
+['w-home','Website','Landing page','1','page',()=>`<div class="hero"><div class="grid" aria-hidden="true"></div>
+  <nav class="top" aria-label="Main">${LOGO}<a class="opt" href="#how" data-act>How it works</a><a class="opt" href="#privacy" data-go="w-privacy">Privacy</a><a href="#app" data-go="w-download">Desktop app</a><a class="send" href="#send" data-go="b-review">Send files</a></nav>
+  <div class="herocols"><div><h1><b>Straight</b> <b>across.</b></h1><p class="lede">Big files go from your computer to theirs, checked piece by piece. Nothing is uploaded to our cloud storage.</p>
+    <p class="phoneonly muted">Sending works from a computer. On this device you can open a link someone sent you.</p>
+    ${row(go('w-receive','Receive with a link'),go('w-download','Get the Windows app'))}
+    <p class="muted" style="margin-top:24px">Files travel directly between devices whenever a direct connection is possible.</p></div>
+    <div class="drop"><strong>Drop your files here.</strong>${row(go('b-review','Choose files'),go('b-review','Choose a folder'))}</div></div></div>
+  <section class="sec"><h2>How it works</h2><ol class="steps"><li><b>Pick files or folders</b>No zipping and no upload.</li><li><b>Share a private link</b>Send it however you like, then compare a short code.</li><li><b>They accept and save</b>The files go straight into a folder they choose.</li></ol></section>
+  <section class="sec"><div class="pair"><div><h2>Private by design</h2><p>The connection between the two devices is encrypted. We don’t store your files. A small server helps the devices find each other and sees network addresses, not file names.</p><p style="margin-top:14px"><button type="button" class="linkish" data-go="w-privacy">What each service can see</button></p></div>
+    <div><h2>Made for large transfers</h2><p>If the connection drops, it carries on from the last checked piece. If the receiving tab closes, finished files are kept and the unfinished one starts again. Both computers need to stay on.</p></div></div></section>
+  <section class="band"><h2>Passage for Windows</h2><p>Keeps sending in the background and continues after a restart. Recipients still need nothing installed.</p>${go('w-download','About the Windows app')}</section>
+  <footer><a href="#docs" data-act>Documentation</a><a href="#privacy" data-go="w-privacy">Privacy</a><a href="#compat" data-go="r-compat">Compatibility</a><a href="#source" data-act>Source code</a></footer>`],
+['w-receive','Website','Paste a link','','web',()=>view(`<h1>Receive with a link</h1><label class="field"><span>Paste the link you were sent</span><input type="text" placeholder="https://…/r#…" autocomplete="off"></label><p class="muted">The link is read on this page. The part after # is not sent to our server.</p>${row(go('r-landing','Continue',true))}`)],
+['w-privacy','Website','Privacy and connection details','17','web',()=>view(`<h1>Who can see what</h1><p class="lede">Your files go between the two devices, encrypted. This does not make you anonymous.</p>
+  <div class="scroll"><table><tr><th>Who</th><th>Can see</th><th>Never gets</th></tr>
+  <tr><td>The other person</td><td>Your IP address. From the Windows app, your local network address too. The files you send them.</td><td>Your other files</td></tr>
+  <tr><td>Our connection server</td><td>Both IP addresses, when you connected, roughly how many setup messages passed</td><td>File names, sizes, contents, the link’s secret</td></tr>
+  <tr><td>Website host</td><td>Your IP address and browser when you load the page</td><td>The part of the link after #, your files</td></tr>
+  <tr><td>Address helper (STUN, Cloudflare)</td><td>Your IP address</td><td>Anything about the transfer</td></tr>
+  <tr><td>Where you share the link</td><td>The whole link, enough to receive the files</td><td></td></tr></table></div>
+  <h2>In a browser, you trust this website’s code</h2><p class="muted">The page you load handles your link and files. The Windows app does not depend on that for sending.</p>${row(go('w-home','Back to the start'))}`)],
+['w-download','Website','Desktop download','18','web',()=>view(`<h1>Passage for Windows</h1><p class="lede">For sending large files and folders. Windows 11.</p>
+  <ul class="files"><li>${FILE}<span class="name">Sends in the background and tells you when it’s done</span></li><li>${FILE}<span class="name">Continues after the app or computer restarts</span></li><li>${FILE}<span class="name">Reads only the files you pick</span></li></ul>
+  <div class="panel"><h2>Windows may warn you</h2><p class="muted">The installer is not code-signed yet, so Windows may say the publisher is unknown. A public release is planned to be signed.</p></div>${row(`<button type="button" class="btn p" data-act>Download for Windows</button>`)}<p class="muted" style="margin-top:12px">There is no app to download yet.</p>`)]
+];
+
+const stage=document.getElementById('stage'),pick=document.getElementById('pick'),note=document.getElementById('note'),narrow=document.getElementById('narrow');
+const ids=SCREENS.map(s=>s[0]);
+const frame={app:()=>`<div class="chrome">${LOGO}<span class="win" aria-hidden="true">– □ ×</span></div>`,web:()=>`<div class="chrome"><span class="url">example.invalid/r</span></div><div class="top">${LOGO}</div>`,page:()=>''};
+let current;
+
+/* every screen is built once and then shown or hidden */
+stage.innerHTML=SCREENS.map(([id,group,title,,kind,render])=>`<section class="frame${kind==='page'?' page':''}" id="${id}" aria-label="${group}: ${title}" hidden>${frame[kind]()}${render()}</section>`).join('')+'<iframe id="phone" title="Phone width preview" hidden></iframe>';
+const phone=document.getElementById('phone');
+for(const group of [...new Set(SCREENS.map(s=>s[1]))]){
+  const g=document.createElement('optgroup');g.label=group;
+  SCREENS.filter(s=>s[1]===group).forEach(s=>g.append(new Option(s[2],s[0])));
+  pick.append(g);
+}
+
+function show(id){
+  if(!ids.includes(id))id='w-home';
+  current=id;
+  const [,group,title,number]=SCREENS[ids.indexOf(id)];
+  const wide=narrow.getAttribute('aria-pressed')!=='true';
+  ids.forEach(i=>document.getElementById(i).hidden=!(wide&&i===id));
+  phone.hidden=wide;
+  if(!wide)phone.src=location.pathname.split('/').pop()+'?embed&phone#'+id;
+  pick.value=id;
+  note.textContent=`${group}: ${title}.${number?' Instruction screen '+number+'.':' Added by the Stage 4 design or a requirement.'} Buttons marked “Sample” stand in for events.`;
+  if(location.hash!=='#'+id)history.replaceState(null,'','#'+id);
+}
+document.addEventListener('click',e=>{
+  const to=e.target.closest('[data-go]');
+  if(to){e.preventDefault();show(to.dataset.go);scrollTo(0,0);return}
+  const a=e.target.closest('[data-act]');
+  if(a){e.preventDefault();note.textContent='Design sample. “'+(a.getAttribute('aria-label')||a.textContent)+'” does nothing here.'}
+});
+pick.onchange=()=>show(pick.value);
+document.getElementById('prev').onclick=()=>show(ids[(ids.indexOf(current)+ids.length-1)%ids.length]);
+document.getElementById('next').onclick=()=>show(ids[(ids.indexOf(current)+1)%ids.length]);
+narrow.onclick=()=>{narrow.setAttribute('aria-pressed',narrow.getAttribute('aria-pressed')!=='true');show(current)};
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+['dragover','drop'].forEach(t=>addEventListener(t,e=>e.preventDefault()));
+if(embed)document.body.classList.add('embed');
+if(noSend)document.body.classList.add('nosend');
+show(location.hash.slice(1));
+
+/* interactive 40px grid: direct DOM updates, no re-render */
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+document.querySelectorAll('.hero').forEach(hero=>{
+  const grid=hero.querySelector('.grid');
+  let cols=0,rows=0,active=null,fading=null,tap;
+  const fill=c=>{c.style.transition='none';c.style.backgroundColor='var(--hit)'};
+  const fade=c=>{c.style.transition='background-color 900ms ease-out';c.style.backgroundColor='transparent'};
+  const clear=c=>{c.style.transition='none';c.style.backgroundColor='transparent'};
+  /* only one cell may be fading: drop the older one, fade the one just left */
+  const release=next=>{
+    if(!active)return;
+    if(fading&&fading!==next&&fading!==active)clear(fading);
+    fade(active);fading=active;active=null;
+  };
+  const cellAt=e=>{
+    const r=hero.getBoundingClientRect(),col=Math.floor((e.clientX-r.left)/40),row=Math.floor((e.clientY-r.top)/40);
+    return col>=0&&col<cols&&row>=0&&row<rows?grid.children[row*cols+col]:null;
+  };
+  new ResizeObserver(()=>{
+    const c=Math.ceil(hero.clientWidth/40),r=Math.ceil(hero.clientHeight/40);
+    if(c===cols&&r===rows)return;
+    cols=c;rows=r;active=fading=null;
+    grid.style.gridTemplateColumns=`repeat(${c},40px)`;
+    grid.innerHTML='<i></i>'.repeat(c*r);
+  }).observe(hero);
+  hero.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'||reduce.matches)return;
+    const cell=cellAt(e);
+    if(cell===active)return;
+    release(cell);
+    if(cell){fill(cell);active=cell}
+  });
+  hero.addEventListener('pointerleave',()=>release(null));
+  /* touch: one brief highlight on a real tap; scrolling is untouched */
+  hero.addEventListener('click',e=>{
+    if(e.pointerType!=='touch'||reduce.matches)return;
+    const cell=cellAt(e);if(!cell)return;
+    fill(cell);clearTimeout(tap);tap=setTimeout(()=>fade(cell),120);
+  });
+  reduce.addEventListener('change',()=>{if(reduce.matches){grid.querySelectorAll('i').forEach(c=>c.removeAttribute('style'));active=fading=null}});
+});
+</script>
+</body>
+</html>

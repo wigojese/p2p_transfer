@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:; frame-src 'self' file:">
+<title>Passage (working name): three design directions</title>
+<style>
+@font-face{font-family:Newsreader;src:url(data:font/woff2;base64,{{newsreader}}) format("woff2");font-weight:200 800}
+@font-face{font-family:PublicSans;src:url(data:font/woff2;base64,{{public}}) format("woff2");font-weight:100 900}
+@font-face{font-family:Bricolage;src:url(data:font/woff2;base64,{{bricolage}}) format("woff2");font-weight:200 800}
+@font-face{font-family:Instrument;src:url(data:font/woff2;base64,{{instrument}}) format("woff2");font-weight:400 700}
+@font-face{font-family:Schibsted;src:url(data:font/woff2;base64,{{schibsted}}) format("woff2");font-weight:400 900}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#fff;color:#15171b;font:16px/1.5 system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--blue,#2347e8);outline-offset:3px}
+ul{list-style:none}
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+.switch{position:sticky;top:0;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:#fff;border-bottom:1px solid #d8dade}
+.switch button{min-height:44px;padding:0 14px;border:1px solid #c9ccd2;background:#fff;border-radius:4px}
+.switch button[aria-pressed=true]{background:#15171b;border-color:#15171b;color:#fff}
+.switch p{margin-left:auto;font-size:14px;color:#565b65}
+
+.dir{display:none;background:var(--bg);color:var(--ink);font-family:var(--body)}
+.dir.on{display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 clamp(18px,4vw,40px)}
+
+/* interactive grid (identical behaviour in every direction) */
+.hero{position:relative;isolation:isolate;overflow:hidden;min-height:760px}
+.grid{position:absolute;inset:0;z-index:-1;pointer-events:none;display:grid;grid-auto-rows:40px;align-content:start;overflow:hidden;
+  -webkit-mask-image:radial-gradient(ellipse at center,#000 20%,transparent 85%);mask-image:radial-gradient(ellipse at center,#000 20%,transparent 85%)}
+.grid i{width:40px;height:40px;border:solid rgba(128,128,128,.08);border-width:0 1px 1px 0}
+h1,.lede{pointer-events:none}
+
+nav{display:flex;align-items:center;gap:28px;padding-top:22px;padding-bottom:22px}
+nav .logo{display:flex;align-items:center;gap:10px;margin-right:auto;font-weight:700;font-size:20px;text-decoration:none}
+nav a:not(.logo){text-decoration:none;font-size:15px;padding:10px 0}
+nav a:not(.logo):hover{text-decoration:underline;text-underline-offset:5px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border:1px solid var(--ink);background:transparent;border-radius:var(--r);font-weight:600;font-size:15px;text-decoration:none}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:hover{filter:brightness(.93)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.msg{min-height:22px;font-size:14px;color:var(--muted);margin-top:10px}
+.privacy{font-size:15px;color:var(--muted);max-width:52ch}
+
+h2{font-family:var(--display);font-size:clamp(28px,3.4vw,40px);line-height:1.1;margin-bottom:12px;font-weight:var(--dw)}
+h3{font-size:17px;line-height:1.3;margin-bottom:8px}
+section.sec{padding-top:72px;padding-bottom:8px}
+.intro{max-width:62ch;color:var(--muted);margin-bottom:32px}
+.screen{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r2);padding:clamp(18px,3vw,28px);min-width:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}
+.files li{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--rule);min-width:0}
+.files li span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.files li span:last-child{color:var(--muted);white-space:nowrap}
+.files li.sub{padding-left:30px}
+.ico{flex:none;width:18px;height:20px;color:var(--blue)}
+.total{display:flex;justify-content:space-between;font-weight:700;padding:14px 0 20px}
+dl.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}
+dl.stats dt{font-size:13px;color:var(--muted)}
+dl.stats dd{font-size:20px;font-weight:650}
+.conn{display:flex;gap:10px;align-items:center;font-weight:600;font-size:15px}
+.conn svg{flex:none;color:var(--blue)}
+.state{border-top:2px solid var(--ink);padding-top:16px}
+.state p{color:var(--muted);margin-bottom:16px;font-size:15px}
+.modes{display:flex;flex-wrap:wrap;gap:14px 32px;padding:22px 0}
+.mob{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.mob iframe{width:390px;max-width:100%;height:760px;border:1px solid #b9bdc4;border-radius:22px;background:#fff}
+.tokens{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;padding-bottom:72px}
+.sw{display:flex;flex-wrap:wrap;gap:12px}
+.sw div{width:96px;font-size:13px}
+.sw b{display:block;height:56px;border:1px solid rgba(0,0,0,.14);border-radius:var(--r);margin-bottom:6px}
+.tokens p{color:var(--muted);font-size:15px;max-width:56ch}
+.spec{font-family:var(--display);font-weight:var(--dw);font-size:44px;line-height:1.1;margin-bottom:8px}
+
+/* A: Manifest */
+#a{--bg:#f6f7f4;--panel:#fff;--ink:#17191f;--muted:#575c68;--rule:#d9dbd4;--blue:#1e3fae;--hit:rgba(30,63,174,.35);--r:2px;--r2:0px;--display:Newsreader,Georgia,serif;--body:PublicSans,system-ui,sans-serif;--dw:420}
+#a h1{font-family:var(--display);font-weight:360;font-size:clamp(46px,7.2vw,94px);line-height:.98;letter-spacing:-.025em;font-optical-sizing:auto;margin:48px 0 0}
+#a h1 span{display:block}
+#a h1 b{font-weight:inherit}
+@media (max-width:600px){#a h1{font-size:10.2vw}#a h1 b{display:block}}
+#a .under{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:56px;margin-top:52px;padding-bottom:56px;align-items:start}
+#a .lede{font-family:var(--display);font-size:23px;line-height:1.45;max-width:34ch;margin-bottom:24px}
+#a .sheet{background:var(--panel);border:1px solid var(--ink);padding:26px;box-shadow:8px 8px 0 -1px var(--bg),8px 8px 0 0 var(--ink)}
+#a .sheet.over{outline:3px solid var(--blue)}
+#a .bar{height:3px;background:var(--rule)}
+#a .bar i{display:block;height:100%;background:var(--blue)}
+#a .big{font-family:var(--display);font-size:clamp(52px,7vw,84px);line-height:1;margin-bottom:14px;font-weight:360}
+
+/* B: Handover */
+#b{--bg:#fbfbf9;--panel:#fff;--ink:#111c30;--muted:#535f74;--rule:#dde1e8;--blue:#2459c4;--hit:rgba(36,89,196,.35);--r:10px;--r2:16px;--display:Bricolage,system-ui,sans-serif;--body:Instrument,system-ui,sans-serif;--dw:650}
+#b .center{text-align:center;display:flex;flex-direction:column;align-items:center}
+#b h1{font-family:var(--display);font-size:clamp(44px,6.6vw,88px);font-weight:700;letter-spacing:-.035em;line-height:1;max-width:14ch;margin:44px 0 20px;font-optical-sizing:auto}
+#b .lede{font-size:19px;color:var(--muted);max-width:50ch}
+#b .path{display:grid;grid-template-columns:340px minmax(60px,1fr) 340px;align-items:center;margin:48px 0 28px;text-align:center}
+#b .end{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r2);padding:28px 22px;min-height:250px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#b .drop{border:2px solid var(--blue)}
+#b .drop.over{background:#eef3fc}
+#b .end p{color:var(--muted);font-size:15px}
+#b .wire{position:relative;height:2px;background:var(--blue)}
+#b .wire::before,#b .wire::after{content:"";position:absolute;top:-5px;width:12px;height:12px;border-radius:50%;background:var(--blue)}
+#b .wire::before{left:-6px}#b .wire::after{right:-6px;background:var(--bg);border:2px solid var(--blue)}
+#b .wire span{position:absolute;left:0;right:0;bottom:14px;font-size:14px;color:var(--muted)}
+#b .track{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;margin:26px 0;font-size:14px;font-weight:600}
+#b .track .line{height:6px;border-radius:3px;background:var(--rule);position:relative}
+#b .track .line i{position:absolute;inset:0 auto 0 0;background:var(--blue);border-radius:3px}
+#b .track .line i::after{content:"";position:absolute;right:-9px;top:-6px;width:18px;height:18px;border-radius:4px;background:#fff;border:3px solid var(--blue)}
+#b .big{font-family:var(--display);font-size:clamp(36px,4.6vw,56px);font-weight:700;letter-spacing:-.03em;text-align:center;line-height:1.1}
+
+/* C: Blocks */
+#c{--bg:#f3f4f2;--panel:#fff;--ink:#121419;--muted:#545963;--rule:#d6d9d5;--blue:#2340dd;--pale:#b7c1f6;--hit:rgba(35,64,221,.35);--r:0px;--r2:0px;--display:Schibsted,system-ui,sans-serif;--body:Schibsted,system-ui,sans-serif;--dw:800}
+#c .split{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:48px;align-items:center;padding-top:56px;padding-bottom:64px}
+#c h1{font-size:clamp(48px,7vw,96px);font-weight:850;letter-spacing:-.045em;line-height:.96;margin-bottom:28px}
+#c .lede{font-size:20px;max-width:40ch;margin-bottom:28px;color:var(--muted)}
+#c .drop{background:var(--blue);color:#fff;width:100%;max-width:440px;aspect-ratio:1;justify-self:end;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:32px;gap:12px;position:relative}
+#c .drop svg{position:absolute;top:0;right:0}
+#c .drop strong{font-size:34px;line-height:1.05;letter-spacing:-.02em}
+#c .drop .btn{background:#fff;border-color:#fff;color:var(--blue)}
+#c .drop .btn:focus-visible{outline-color:#fff}
+#c .drop .msg{color:#fff;margin:0}
+#c .drop.over{outline:4px solid var(--ink)}
+#c .map{display:grid;grid-template-columns:repeat(30,1fr);gap:2px;margin:20px 0 14px}
+#c .map i{aspect-ratio:1;background:var(--rule)}
+#c .map i.v{background:var(--blue)}
+#c .map i.r{background:var(--pale)}
+#c .key{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+#c .key i{display:inline-block;width:11px;height:11px;margin-right:7px;background:var(--rule)}
+#c .num{font-variant-numeric:normal}
+#c .big{font-size:clamp(48px,6.4vw,76px);font-weight:850;letter-spacing:-.045em;line-height:1}
+
+/* D: Red */
+#d{--bg:#f3f4f2;--panel:#fff;--ink:#121419;--muted:#545963;--rule:#d6d9d5;--blue:#2340dd;--red:#d3102f;--hit:rgba(35,64,221,.35);--r:0px;--r2:0px;--display:Schibsted,system-ui,sans-serif;--body:Schibsted,system-ui,sans-serif;--dw:850}
+#d .num{font-variant-numeric:normal}
+#d .hero{min-height:840px;min-height:clamp(680px,100svh - 66px,840px);--edge:58%;--edge:round(down,58%,40px)}
+#d h1{font-size:clamp(58px,10vw,150px);font-weight:900;letter-spacing:-.055em;line-height:.9;margin:72px 0 36px}
+#d h1 b{display:block;font-weight:inherit}
+#d .left{max-width:50%}
+#d .lede{font-size:21px;max-width:36ch;margin-bottom:28px}
+#d .field{position:absolute;top:80px;right:0;bottom:0;left:var(--edge);background:var(--blue);color:#fff;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:20px;padding:clamp(24px,4vw,64px)}
+#d .field strong{font-size:clamp(38px,4.4vw,66px);font-weight:850;letter-spacing:-.04em;line-height:1}
+#d .field .btn{background:#fff;border-color:#fff;color:var(--blue)}
+#d .field .msg{color:#fff;margin:0}
+#d .field :focus-visible{outline-color:#fff}
+#d .field::before{content:"";position:absolute;top:0;left:0;width:80px;height:80px;background:var(--red)}
+#d .field.over{box-shadow:inset 0 0 0 8px var(--ink)}
+#d .bits{position:absolute;inset:80px auto auto var(--edge);z-index:-1;pointer-events:none}
+@media (max-width:1199px){#d .bits i:not([style*="--x:-1;"]){display:none}}
+#d .bits i.now{background:var(--red)}
+#d .bits i{position:absolute;width:40px;height:40px;background:var(--blue);left:calc(var(--x) * 40px);top:calc(var(--y) * 40px);animation:arrive .5s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--n) * 90ms)}
+@keyframes arrive{from{opacity:0;transform:translateX(-80px)}}
+@media (prefers-reduced-motion:reduce){#d .bits i{animation:none}}
+#d .big{font-size:clamp(60px,9vw,120px);font-weight:900;letter-spacing:-.055em;line-height:.95}
+#d .big small{font-size:.35em;letter-spacing:-.02em;margin-left:.2em}
+#d .map{display:grid;grid-template-columns:repeat(30,1fr);gap:2px;margin:24px 0 14px}
+#d .map i{aspect-ratio:1;background:var(--rule)}
+#d .map i.v{background:var(--blue)}
+#d .map i.r{background:var(--red)}
+#d .key{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+#d .key i{display:inline-block;width:11px;height:11px;margin-right:7px;background:var(--rule)}
+#d .state:nth-child(2) h3::before{content:"!";display:inline-block;width:22px;height:22px;margin-right:10px;background:var(--ink);color:#fff;text-align:center;line-height:22px;font-size:15px}
+
+.verdict{padding:56px 0 80px;border-top:1px solid #d8dade}
+.verdict h2{font:700 28px/1.2 system-ui,sans-serif}
+.verdict table{width:100%;border-collapse:collapse;margin:20px 0;font-size:15px}
+.verdict th,.verdict td{text-align:left;vertical-align:top;padding:12px 12px 12px 0;border-bottom:1px solid #d8dade}
+.verdict p{max-width:68ch;margin-bottom:12px}
+.scroll{overflow-x:auto}
+
+body.embed .switch,body.embed .more,body.embed .verdict{display:none}
+body.embed .embedshow{display:block}
+
+@media (max-width:860px){
+  nav a.opt{display:none}
+  nav{gap:18px}
+  .hero{min-height:0}
+  .two,.three,.tokens,#a .under,#c .split,#b .path{grid-template-columns:minmax(0,1fr)}
+  #c .drop{justify-self:start;aspect-ratio:auto;min-height:320px}
+  #b .wire{width:2px;height:64px;justify-self:center}
+  #b .wire::before{left:-5px;top:-6px}
+  #b .wire::after{right:auto;left:-5px;top:auto;bottom:-6px}
+  #b .wire span{left:18px;right:auto;bottom:22px;white-space:nowrap}
+  #c .map{grid-template-columns:repeat(20,1fr)}
+  #c .split{display:flex;flex-direction:column;align-items:stretch;gap:0;padding-top:24px}
+  #c .split>div:first-child{display:contents}
+  #c h1{order:1}#c .lede{order:2}#c .drop{order:3;max-width:none;margin-bottom:16px}#c .split .row{order:4}#c .split .privacy{order:5}
+  #c .drop .row{order:0}
+  .switch p{margin-left:0;width:100%}
+  #d .hero{min-height:0}
+  #d .left{max-width:none;display:flex;flex-direction:column}
+  #d h1{margin:36px 0 24px;order:1}#d .lede{order:2}#d .field{order:3}#d .left .row.alt{order:4}#d .left .privacy{order:5}
+  #d .field{position:relative;inset:auto;min-height:340px;margin-bottom:16px;padding:28px}
+  #d .left .privacy{padding-bottom:48px}
+  #d .bits{display:none}
+  #d .field::before{width:40px;height:40px}
+  #d .field{padding-top:68px}
+  #d .map{grid-template-columns:repeat(20,1fr)}
+}
+@media (max-width:420px){
+  dl.stats{grid-template-columns:1fr 1fr}
+  nav .send{display:none}
+}
+</style>
+</head>
+<body>
+
+<div class="switch" role="group" aria-label="Design direction">
+  <button data-go="a">A. Manifest</button>
+  <button data-go="b">B. Handover</button>
+  <button data-go="c">C. Blocks</button>
+  <button data-go="d">D. Blue with red</button>
+  <p>Design samples with made-up data. No files are read or sent.</p>
+</div>
+
+<main>
+
+<!-- A -->
+<article class="dir" id="a">
+  <div class="hero">
+    <div class="grid" aria-hidden="true"></div>
+    <nav class="wrap" aria-label="Sample A">
+      <a class="logo" href="#a"><svg width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 2h12l6 6v16H2z"/><path d="M6 15h10M12 11l4 4-4 4" stroke="var(--blue)"/></svg>Passage</a>
+      <a class="opt" href="#a">How it works</a><a class="opt" href="#a">Privacy</a><a href="#a">Desktop app</a><a class="send" href="#a">Send files</a>
+    </nav>
+    <div class="wrap">
+      <h1><span><b>Your files.</b> <b>Your devices.</b></span><span>Nothing in between.</span></h1>
+      <div class="under">
+        <div>
+          <p class="lede">Send a folder from your computer straight to someone else’s. It is never parked in our cloud on the way.</p>
+          <div class="row"><a class="btn" href="#a">Receive with a link</a><a class="btn" href="#a">Get the Windows app</a></div>
+          <p class="privacy" style="margin-top:24px">Files travel directly between devices whenever a direct connection is possible. A small server only introduces the two computers.</p>
+        </div>
+        <div class="sheet drop">
+          <h3>What are you sending?</h3>
+          <ul class="files" data-files="short"></ul>
+          <div class="total"><span>6 items</span><span class="num">299.2 GB</span></div>
+          <div class="row"><button class="btn p" data-pick>Choose files</button><button class="btn" data-pick>Choose a folder</button></div>
+          <p class="msg" role="status">Or drop them on this sheet.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap embedshow">
+    <section class="sec">
+      <h2>Receiving</h2>
+      <p class="intro more">The transfer reads like a packing list: what is coming, how large it is, and what has been checked off.</p>
+      <div class="two">
+        <div class="screen">
+          <h3>Nino wants to send you Wedding film masters</h3>
+          <ul class="files" data-files="full"></ul>
+          <div class="total"><span>6 items</span><span class="num">299.2 GB</span></div>
+          <div class="row"><button class="btn p">Accept and choose folder</button><button class="btn">Decline</button></div>
+          <p class="msg">Nothing is saved until you accept.</p>
+        </div>
+        <div class="screen">
+          <div class="big num">62%</div>
+          <div class="bar" role="progressbar" aria-label="Sample progress" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100"><i style="width:62%"></i></div>
+          <dl class="stats num"><div><dt>Received</dt><dd>184.6 GB</dd></div><div><dt>Speed now</dt><dd>74 MB/s</dd></div><div><dt>Time left, estimate</dt><dd>about 26 min</dd></div></dl>
+          <p class="conn" data-conn="direct"></p>
+          <ul class="files"><li><span data-i="check"></span><span>A001_ceremony.mov</span><span>Verified</span></li><li><span data-i="file"></span><span>A002_reception.mov</span><span class="num">66.4 of 96.7 GB</span></li><li><span data-i="file"></span><span>B001_drone.mov</span><span>Waiting</span></li></ul>
+          <div class="row" style="margin-top:20px"><button class="btn">Pause</button><button class="btn">Cancel transfer</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</article>
+
+<!-- B -->
+<article class="dir" id="b">
+  <div class="hero">
+    <div class="grid" aria-hidden="true"></div>
+    <nav class="wrap" aria-label="Sample B">
+      <a class="logo" href="#b"><svg width="34" height="16" viewBox="0 0 34 16" fill="none" stroke="var(--blue)" stroke-width="2.4" aria-hidden="true"><circle cx="6" cy="8" r="4.5" fill="var(--blue)"/><path d="M10 8h14"/><circle cx="28" cy="8" r="4.5"/></svg>Passage</a>
+      <a class="opt" href="#b">How it works</a><a class="opt" href="#b">Privacy</a><a href="#b">Desktop app</a><a class="send" href="#b">Send files</a>
+    </nav>
+    <div class="wrap center">
+      <h1>From your computer to theirs.</h1>
+      <p class="lede">Pick your files, send a link, and they arrive on the other side. They are never uploaded to our cloud storage.</p>
+      <div class="path">
+        <div class="end drop">
+          <h3>Your computer</h3>
+          <p>Drop files or a folder here</p>
+          <div class="row" style="justify-content:center"><button class="btn p" data-pick>Choose files</button><button class="btn" data-pick>Folder</button></div>
+          <p class="msg" role="status"></p>
+        </div>
+        <div class="wire"><span>your link</span></div>
+        <div class="end">
+          <h3>Their browser</h3>
+          <p>Nothing to install, no account.<br>They accept before anything is saved.</p>
+          <a class="btn" href="#b">I have a link</a>
+        </div>
+      </div>
+      <p class="privacy" style="padding-bottom:56px">Direct whenever a direct connection is possible. A relay is only used if you allow it. <a href="#b">Get the Windows app</a> for very large folders.</p>
+    </div>
+  </div>
+
+  <div class="wrap embedshow">
+    <section class="sec">
+      <h2>Receiving</h2>
+      <p class="intro more">Both people stay visible. The line between them shows where the transfer is and what kind of connection carries it.</p>
+      <div class="two">
+        <div class="screen">
+          <h3>Nino wants to send you Wedding film masters</h3>
+          <ul class="files" data-files="full"></ul>
+          <div class="total"><span>6 items</span><span class="num">299.2 GB</span></div>
+          <div class="row"><button class="btn p">Accept and choose folder</button><button class="btn">Decline</button></div>
+          <p class="msg">Nothing is saved until you accept.</p>
+        </div>
+        <div class="screen">
+          <div class="big num">About 26 minutes left</div>
+          <div class="track"><span>Nino</span><div class="line" role="progressbar" aria-label="Sample progress" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100"><i style="width:62%"></i></div><span>You</span></div>
+          <dl class="stats num"><div><dt>Received</dt><dd>184.6 GB</dd></div><div><dt>Speed now</dt><dd>74 MB/s</dd></div><div><dt>Verified files</dt><dd>1 of 6</dd></div></dl>
+          <p class="conn" data-conn="direct"></p>
+          <div class="row" style="margin-top:20px"><button class="btn">Pause</button><button class="btn">Cancel transfer</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</article>
+
+<!-- C -->
+<article class="dir" id="c">
+  <div class="hero">
+    <div class="grid" aria-hidden="true"></div>
+    <nav class="wrap" aria-label="Sample C">
+      <a class="logo" href="#c"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--blue)" d="M0 0h11v11H0zM13 13h11v11H13zM0 13h11v11H0z"/><path fill="none" stroke="var(--blue)" stroke-width="2" d="M14 1h9v9h-9z"/></svg>Passage</a>
+      <a class="opt" href="#c">How it works</a><a class="opt" href="#c">Privacy</a><a href="#c">Desktop app</a><a class="send" href="#c">Send files</a>
+    </nav>
+    <div class="wrap split">
+      <div>
+        <h1>Big files, straight across.</h1>
+        <p class="lede">From your computer to theirs, checked piece by piece. If the line drops, you carry on from what already arrived.</p>
+        <div class="row"><a class="btn" href="#c">Receive with a link</a><a class="btn" href="#c">Get the Windows app</a></div>
+        <p class="privacy" style="margin-top:28px">Not uploaded to our cloud storage. Files travel directly between devices whenever a direct connection is possible.</p>
+      </div>
+      <div class="drop">
+        <svg width="160" height="160" viewBox="0 0 160 160" fill="#fff" aria-hidden="true"><path opacity=".9" d="M121 1h38v38h-38z"/><path opacity=".55" d="M81 1h38v38H81zM121 41h38v38h-38z"/><path opacity=".25" d="M41 1h38v38H41zM81 41h38v38H81zM121 81h38v38h-38z"/></svg>
+        <strong>Drop files or a folder here</strong>
+        <div class="row"><button class="btn" data-pick>Choose files</button><button class="btn" data-pick>Choose a folder</button></div>
+        <p class="msg" role="status"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap embedshow">
+    <section class="sec">
+      <h2>Receiving</h2>
+      <p class="intro more">The hero grid becomes the progress display. Each square stands for an equal part of the transfer and only turns solid once it has been checked.</p>
+      <div class="two">
+        <div class="screen">
+          <h3>Nino wants to send you Wedding film masters</h3>
+          <ul class="files" data-files="full"></ul>
+          <div class="total"><span>6 items</span><span class="num">299.2 GB</span></div>
+          <div class="row"><button class="btn p">Accept and choose folder</button><button class="btn">Decline</button></div>
+          <p class="msg">Nothing is saved until you accept.</p>
+        </div>
+        <div class="screen">
+          <div class="big num">184.6 GB</div>
+          <p>of 299.2 GB received</p>
+          <div class="map" role="progressbar" aria-label="Sample progress, 62 percent" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100"></div>
+          <p class="key"><span><i style="background:var(--blue)"></i>Verified</span><span><i style="background:var(--pale)"></i>Being checked</span><span><i></i>Still to come</span></p>
+          <dl class="stats num"><div><dt>Speed now</dt><dd>74 MB/s</dd></div><div><dt>Time left, estimate</dt><dd>about 26 min</dd></div><div><dt>Verified files</dt><dd>1 of 6</dd></div></dl>
+          <p class="conn" data-conn="direct"></p>
+          <div class="row" style="margin-top:20px"><button class="btn">Pause</button><button class="btn">Cancel transfer</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</article>
+
+<!-- D -->
+<article class="dir" id="d">
+  <div class="hero">
+    <div class="grid" aria-hidden="true"></div>
+    <div class="bits" aria-hidden="true">
+      <i style="--x:-1;--y:10;--n:1"></i><i style="--x:-1;--y:11;--n:2;opacity:.8"></i><i class="now" style="--x:-2;--y:11;--n:3"></i><i style="--x:-1;--y:13;--n:4"></i><i class="now" style="--x:-3;--y:13;--n:6"></i><i style="--x:-2;--y:14;--n:5;opacity:.8"></i><i style="--x:-4;--y:15;--n:8;opacity:.14"></i>
+    </div>
+    <nav class="wrap" aria-label="Sample D">
+      <a class="logo" href="#d"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="var(--blue)" d="M0 0h11v11H0zM13 13h11v11H13zM0 13h11v11H0z"/><path fill="var(--red)" d="M13 0h11v11H13z"/></svg>Passage</a>
+      <a class="opt" href="#d">How it works</a><a class="opt" href="#d">Privacy</a><a href="#d">Desktop app</a><a class="send" href="#d">Send files</a>
+    </nav>
+    <div class="wrap">
+      <div class="left">
+        <h1><b>Straight</b> <b>across.</b></h1>
+        <p class="lede">Big files go from your computer to theirs, checked piece by piece. Nothing is uploaded to our cloud storage.</p>
+        <div class="field drop">
+          <strong>Drop your files here.</strong>
+          <div class="row"><button class="btn" data-pick>Choose files</button><button class="btn" data-pick>Choose a folder</button></div>
+          <p class="msg" role="status"></p>
+        </div>
+        <div class="row alt"><a class="btn" href="#d">Receive with a link</a><a class="btn" href="#d">Get the Windows app</a></div>
+        <p class="privacy" style="margin-top:28px">Files travel directly between devices whenever a direct connection is possible.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap embedshow">
+    <section class="sec">
+      <h2>Receiving</h2>
+      <p class="intro more">Blue is what has arrived and been checked. Red is what is moving right now.</p>
+      <div class="two">
+        <div class="screen">
+          <h3>Nino wants to send you Wedding film masters</h3>
+          <ul class="files" data-files="full"></ul>
+          <div class="total"><span>6 items</span><span class="num">299.2 GB</span></div>
+          <div class="row"><button class="btn p">Accept and choose folder</button><button class="btn">Decline</button></div>
+          <p class="msg">Nothing is saved until you accept.</p>
+        </div>
+        <div class="screen">
+          <div class="big">184.6<small>GB</small></div>
+          <p>of 299.2 GB received</p>
+          <div class="map" role="progressbar" aria-label="Sample progress, 62 percent" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100"></div>
+          <p class="key"><span><i style="background:var(--blue)"></i>Verified</span><span><i style="background:var(--red)"></i>Arriving now</span><span><i></i>Still to come</span></p>
+          <dl class="stats"><div><dt>Speed now</dt><dd>74 MB/s</dd></div><div><dt>Time left, estimate</dt><dd>about 26 min</dd></div><div><dt>Verified files</dt><dd>1 of 6</dd></div></dl>
+          <p class="conn" data-conn="direct"></p>
+          <div class="row" style="margin-top:20px"><button class="btn">Pause</button><button class="btn">Cancel transfer</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</article>
+
+</main>
+
+<section class="verdict">
+  <div class="wrap">
+    <h2>How they differ, and my pick</h2>
+    <div class="scroll"><table>
+      <tr><th>Direction</th><th>Feels like</th><th>Strength</th><th>Weakness</th></tr>
+      <tr><td>A. Manifest</td><td>An editorial packing list</td><td>Most elegant. Long file names and folders sit naturally.</td><td>Quietest product identity. A serif can feel more like a magazine than a tool.</td></tr>
+      <tr><td>B. Handover</td><td>Two people joined by a line</td><td>Easiest to understand at first glance.</td><td>Friendliest but closest to a familiar product site. The two-ends layout gets long on phones.</td></tr>
+      <tr><td>C. Blocks</td><td>Your file, piece by piece</td><td>Hero grid, logo, progress and verification are one idea. Most recognisable.</td><td>Hard-edged. A square map needs a clear key and a text equivalent.</td></tr>
+      <tr><td>D. Blue with red</td><td>C, larger, with a spark</td><td>Strong and still calm. Red has one job: showing what is moving.</td><td>Needs discipline, so red does not creep into buttons or errors.</td></tr>
+    </table></div>
+    <p><strong>I recommend D.</strong> It keeps C’s idea, checked and resumable progress you can see, in a bolder layout, and a little red makes the blue, grey and white feel alive.</p>
+    <p>One wording note: “Nothing in between” (A) is not strictly accurate, because a signaling server helps the two devices find each other. I would change it before launch.</p>
+  </div>
+</section>
+
+<script>
+const params=new URLSearchParams(location.search), embed=params.get('embed');
+const icons={
+  file:'<svg class="ico" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 1h9l5 5v13H2z"/><path d="M11 1v5h5"/></svg>',
+  folder:'<svg class="ico" viewBox="0 0 18 20" fill="currentColor" aria-hidden="true"><path d="M0 3h7l2 3h9v11H0z"/></svg>',
+  check:'<svg class="ico" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 10l5 5 9-10"/></svg>'
+};
+const full=[['folder','Footage','286.2 GB'],['file','A001_ceremony.mov','118.2 GB',1],['file','A002_reception.mov','96.7 GB',1],['file','B001_drone.mov','71.3 GB',1],['folder','Audio','12.8 GB'],['file','Grade_project.drp','214 MB']];
+const short=[['folder','Footage','286.2 GB'],['folder','Audio','12.8 GB'],['file','Grade_project.drp','214 MB']];
+document.querySelectorAll('[data-files]').forEach(ul=>{
+  ul.innerHTML=(ul.dataset.files==='full'?full:short).map(([i,n,s,sub])=>`<li class="${sub?'sub':''}">${icons[i]}<span>${n}</span><span class="num">${s}</span></li>`).join('');
+});
+document.querySelectorAll('[data-i]').forEach(e=>e.outerHTML=icons[e.dataset.i]);
+
+/* connection types differ by shape and words, not colour alone */
+const conn={
+  local:['<path d="M3 11l9-8 9 8M6 10v10h12V10"/>','Local network connection'],
+  direct:['<path d="M3 12h18M15 6l6 6-6 6"/>','Direct connection, encrypted'],
+  relay:['<path d="M2 12h6M16 12h6"/><rect x="8" y="8" width="8" height="8"/>','Approved relay, still encrypted'],
+  none:['<path d="M2 12h6M16 12h6M9 7l6 10"/>','Connection unavailable']
+};
+const connHTML=k=>`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${conn[k][0]}</svg>${conn[k][1]}`;
+document.querySelectorAll('[data-conn]').forEach(e=>e.innerHTML=connHTML(e.dataset.conn));
+
+/* C progress map: 300 squares for 299.2 GB */
+document.querySelectorAll('.map').forEach(m=>m.innerHTML=Array.from({length:300},(_,i)=>`<i class="${i<182?'v':i<185?'r':''}"></i>`).join(''));
+
+/* shared lower sections */
+const tokens={
+  a:{sw:[['Paper','#f6f7f4'],['Sheet','#ffffff'],['Ink','#17191f'],['Muted','#575c68'],['Rule','#d9dbd4'],['Ink blue','#1e3fae']],type:'Newsreader for headlines and lead text, Public Sans for interface. Scale 14, 16, 23, 40, up to 116 px.',shape:'Square sheets with a 2px button radius. Hairline rules separate rows. One offset outline marks the dropzone. Files are line drawings, folders solid.'},
+  b:{sw:[['Page','#fbfbf9'],['Panel','#ffffff'],['Navy','#111c30'],['Muted','#535f74'],['Rule','#dde1e8'],['Cobalt','#2459c4']],type:'Bricolage Grotesque for headlines, Instrument Sans for interface. Scale 14, 16, 19, 40, up to 88 px.',shape:'10px buttons, 16px panels. Blue appears mainly as the line joining sender and receiver.'},
+  c:{sw:[['Page','#f3f4f2'],['Panel','#ffffff'],['Ink','#121419'],['Muted','#545963'],['Pale blue','#b7c1f6'],['Block blue','#2340dd']],type:'Schibsted Grotesk throughout, 850 for headlines, 400 and 600 for interface. Scale 14, 16, 20, 40, up to 96 px.',shape:'No radius. Squares everywhere, in step with the 40px grid. Blue is used as a solid block.'}
+};
+tokens.d={sw:[['Page','#f3f4f2'],['Panel','#ffffff'],['Ink','#121419'],['Grey','#d6d9d5'],['Blue','#2340dd'],['Red accent','#d3102f']],type:'Schibsted Grotesk throughout, 900 for headlines and large numbers. Scale 14, 16, 21, 40, up to 150 px.',shape:'No radius. Blue leads: dropzone, buttons, icons, grid. Red is only for what is moving now, plus one square in the logo and dropzone. Errors use a dark marker and plain words, not red.'};
+const states=[
+  ['Reconnecting','Connection interrupted. 296.0 of 299.2 GB is verified and kept. Trying again now.','<button class="btn">Pause</button>'],
+  ['Transfer stopped','Your destination drive was disconnected. Reconnect it, then resume from 184.6 GB.','<button class="btn p">Resume</button><button class="btn">Choose another folder</button>'],
+  ['Transfer completed','All 6 items arrived and match the sender’s files.','<button class="btn p">Done</button><button class="btn">View file list</button>']
+];
+document.querySelectorAll('.dir').forEach(d=>{
+  const id=d.id,t=tokens[id];
+  d.insertAdjacentHTML('beforeend',`<div class="wrap more">
+    <section class="sec"><h2>When something changes</h2><p class="intro">Each state says what happened, what is safe, and what to do.</p>
+      <div class="three">${states.map(([h,p,b])=>`<div class="state"><h3>${h}</h3><p>${p}</p><div class="row">${b}</div></div>`).join('')}</div>
+      <ul class="modes">${Object.keys(conn).map(k=>`<li class="conn">${connHTML(k)}</li>`).join('')}</ul>
+    </section>
+    <section class="sec"><h2>On a phone</h2><p class="intro">A live 390px view of this direction. Scroll inside it.</p><div class="mob"><iframe title="Mobile preview of direction ${id.toUpperCase()}" data-src="?embed=${id}" loading="lazy"></iframe></div></section>
+    <section class="sec"><h2>Building rules</h2></section>
+    <div class="tokens">
+      <div><h3>Colour</h3><div class="sw">${t.sw.map(([n,h])=>`<div><b style="background:${h}"></b>${n}<br>${h}</div>`).join('')}</div></div>
+      <div><h3>Type</h3><div class="spec">Aa Gg 0123</div><p>${t.type}</p></div>
+      <div><h3>Shape and files</h3><p>${t.shape}</p></div>
+      <div><h3>Spacing and buttons</h3><p style="margin-bottom:16px">4px base: 8, 12, 16, 24, 32, 48, 72. Buttons are at least 48px tall.</p><div class="row"><button class="btn p">Copy link</button><button class="btn">Revoke link</button></div></div>
+    </div></div>`);
+});
+
+/* direction switch */
+function show(id){
+  if(!['a','b','c','d'].includes(id))id='d';
+  document.querySelectorAll('.dir').forEach(d=>d.classList.toggle('on',d.id===id));
+  document.querySelectorAll('[data-go]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===id));
+  const f=document.querySelector('#'+id+' iframe');
+  if(f&&!embed&&!f.src)f.src=location.pathname.split('/').pop()+f.dataset.src;
+}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{history.replaceState(null,'','#view-'+b.dataset.go);show(b.dataset.go);scrollTo(0,0)});
+document.querySelectorAll('.dir a[href^="#"]').forEach(a=>a.onclick=e=>e.preventDefault());
+if(embed){document.body.classList.add('embed')}
+show(embed||location.hash.replace('#view-',''));
+
+/* sample dropzones: say so instead of pretending */
+const note='Design sample. No files are read or sent.';
+document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>b.closest('.drop').querySelector('.msg').textContent=note);
+document.querySelectorAll('.drop').forEach(z=>{
+  z.ondragover=e=>{e.preventDefault();z.classList.add('over')};
+  z.ondragleave=()=>z.classList.remove('over');
+  z.ondrop=e=>{e.preventDefault();z.classList.remove('over');z.querySelector('.msg').textContent=note};
+});
+['dragover','drop'].forEach(t=>addEventListener(t,e=>e.preventDefault()));
+
+/* interactive 40px grid: direct DOM updates, no re-render */
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+document.querySelectorAll('.hero').forEach(hero=>{
+  const grid=hero.querySelector('.grid');
+  let cols=0,rows=0,active=null,fading=null,tap;
+  const fill=c=>{c.style.transition='none';c.style.backgroundColor='var(--hit)'};
+  const fade=c=>{c.style.transition='background-color 900ms ease-out';c.style.backgroundColor='transparent'};
+  const clear=c=>{c.style.transition='none';c.style.backgroundColor='transparent'};
+  /* only one cell may be fading: drop the older one, fade the one just left */
+  const release=next=>{
+    if(!active)return;
+    if(fading&&fading!==next&&fading!==active)clear(fading);
+    fade(active);fading=active;active=null;
+  };
+  const cellAt=e=>{
+    const r=hero.getBoundingClientRect(),col=Math.floor((e.clientX-r.left)/40),row=Math.floor((e.clientY-r.top)/40);
+    return col>=0&&col<cols&&row>=0&&row<rows?grid.children[row*cols+col]:null;
+  };
+  new ResizeObserver(()=>{
+    const c=Math.ceil(hero.clientWidth/40),r=Math.ceil(hero.clientHeight/40);
+    if(c===cols&&r===rows)return;
+    cols=c;rows=r;active=fading=null;
+    grid.style.gridTemplateColumns=`repeat(${c},40px)`;
+    grid.innerHTML='<i></i>'.repeat(c*r);
+  }).observe(hero);
+  hero.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'||reduce.matches)return;
+    const cell=cellAt(e);
+    if(cell===active)return;
+    release(cell);
+    if(cell){fill(cell);active=cell}
+  });
+  hero.addEventListener('pointerleave',()=>release(null));
+  /* touch: one brief highlight on a real tap; scrolling is untouched */
+  hero.addEventListener('click',e=>{
+    if(e.pointerType!=='touch'||reduce.matches)return;
+    const cell=cellAt(e);if(!cell)return;
+    fill(cell);clearTimeout(tap);tap=setTimeout(()=>fade(cell),120);
+  });
+  reduce.addEventListener('change',()=>{if(reduce.matches){grid.querySelectorAll('i').forEach(c=>c.removeAttribute('style'));active=fading=null}});
+});
+</script>
+</body>
+</html>

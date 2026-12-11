@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 5 approved.
+- Stage 5: clickable screen prototype, design system and UX flows; prototype sources moved into the project.
 - Stage 4 approved with D5 to D7.
 - Stage 4: threat model and architecture written; altered certificate fingerprints shown to be rejected.
 - Stage 3 approved with webrtc-rs; first commit of the project files.

@@ -153,5 +153,6 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | A link holder poses as the sender, or sits in the middle | The server requires the owner token for the sender's place. Against a link holder **and** a hostile server, only comparing codes helps | Designed; accepted when codes are not compared |
 | Flooding the signaling server or the sender | Size and rate limits, at most 3 unaccepted connections, rooms exist only while the sender is connected | Designed |
 | Hostile server denies or delays service | Cannot be prevented; no data is exposed | Accepted |
+| A sender types someone else's name | Shown as a name they typed, not verified; the code comparison identifies the person | Designed |
 | Malformed protocol messages | Strict parsing with size limits; fuzz tests (Stage 14) | Designed |
 | Disk fills, drive removed | Stop cleanly, keep state, explain | Designed |

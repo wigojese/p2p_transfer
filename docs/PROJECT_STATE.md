@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 4 (threat model and architecture) approved. Next: Stage 5 (UX structure), start when the user says.
+**Current stage:** 6 (scaffold and design system), started with a design choice.
 
 | Stage | Status |
 |---|---|
@@ -11,12 +11,13 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 2 Research | Approved |
 | 3 Proofs of concept | Approved |
 | 4 Threat model and architecture | Approved |
-| 5 Visual direction | D approved early, at the user's request |
+| 5 UX and visual direction | Approved |
+| 6 Scaffold and design system | In progress: design variants |
 | All others | Not started |
 
 **Implementation:** no product code. Design prototype, and throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** ask whether to start Stage 5 (screens and flows; visual direction D is already approved).
+**Next action:** build three design variants for the user to choose, then scaffold.
 
 **Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 
