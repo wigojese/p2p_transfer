@@ -82,3 +82,29 @@ Checked piece by piece; nothing uploaded to cloud storage; direct or not at all 
 
 ### Claims added by Stage 8, to verify before publishing
 Link stops working after 24 hours unaccepted and 7 days idle; revoke works at once; one recipient; name collisions saved as "(2)"; no file details before approval; STUN by Cloudflare; the app reads only picked files; planned code signing.
+
+## 2026-12-11: Signaling and connection (Stage 9, approved)
+- The website and the Windows app's engine each implement protocol v1; `test-vectors/` (made with a third implementation, `make.mjs`) keeps them the same.
+- Signaling is served at `/signal` on the website's own origin by default; `VITE_SIGNALING_URL` names another server and is added to the CSP.
+- The server logs nothing about rooms, visitors or addresses. Rate limits keep addresses in memory for one minute.
+- STUN only (`stun.cloudflare.com`). No TURN code, address or setting exists, so no connection can be relayed.
+- The recipient's secret moves from the address bar to `sessionStorage` and is removed once the invitation is spent.
+- "Local network" is decided from addresses. Chrome hides its own, so they are read from the session description.
+- Connected screens say plainly that nothing is sent; no file name or size leaves the sender.
+- Deferred to Stage 12: the recipient key and returning-recipient proof, and 7-day idle expiry. Deferred: the sender's typed name (with the manifest), route label and wiring for the Windows app (Stage 11).
+- The native sender listens on one network interface (the default route). A computer with a VPN or several networks may need all of them.
+- webrtc-rs drops queued data when a channel is closed, so the native sender waits 500 ms after a goodbye.
+- **Open, the user's choice: where the signaling server and website are hosted.** Nothing is deployed. The host must serve `index.html` for every path, HTTPS and WSS, and send `frame-ancestors 'none'`; set `TRUST_PROXY=1` only behind a proxy that sets the client address.
+
+### New dependencies
+| Name | Why |
+|---|---|
+| `ws` 8.23.2 | WebSocket server; no dependencies of its own |
+| `@types/ws`, `playwright-core` 1.66.0 (development) | Types; drives the installed Chrome and Edge, downloads no browser |
+| `webrtc` =0.21.3 | The engine chosen in Stage 3 |
+| `ring` | HKDF, AES-GCM, SHA-256, random |
+| `tokio`, `tokio-tungstenite` (`native-tls`) | Async runtime; WebSocket client using Windows' own TLS (`wss` not yet tested) |
+| `futures-util`, `async-trait`, `base64`, `serde`, `serde_json` | Small helpers the above need |
+
+## 2026-12-11: Research step 9A before Stage 10 (approved)
+Experiments and documents only, for the requirement in BACKGROUND_AGENT.md: browser resume after closing the tab, Syncthing comparison, agent and local IPC design, Windows background behaviour. Hosting is still open.

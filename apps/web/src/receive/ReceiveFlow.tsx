@@ -3,6 +3,7 @@ import {
   Actions,
   Confirm,
   Connection,
+  createSession,
   CopyButton,
   FileList,
   formatSize,
@@ -16,26 +17,54 @@ import {
   useSlidingReducer,
   type Control,
 } from '@passage/ui/flow';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { formatLink, parseHash, parseLink, type Invitation } from '@passage/protocol';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useCanSend } from '../landing/useCanSend';
 import { Link } from '../router';
-import {
-  isInvitation,
-  receiveReducer,
-  START,
-  type Ended,
-  type ReceiveEvent,
-  type ReceiveState,
-} from './receive';
+import { receiveReducer, START, type Ended, type ReceiveEvent, type ReceiveState } from './receive';
 
 // Large files can only be saved where the page may write straight into a folder.
 const canSaveToDisk = () => 'showDirectoryPicker' in window;
 
-/** What to show for the address the person arrived with. The secret stays in the address. */
+const KEPT = 'passage.invitation';
+
+const kept = (): Invitation | null => parseHash(window.sessionStorage.getItem(KEPT) ?? '');
+
+const keep = ({ room, secret }: Invitation) =>
+  window.sessionStorage.setItem(KEPT, `1.${room}.${secret}`);
+
+/**
+ * What to show for the address the person arrived with. The secret leaves the address bar
+ * at once and is kept for this tab only, so a reload still works.
+ */
 function arrival(): ReceiveState {
-  if (!window.location.hash) return START;
+  const { hash, pathname } = window.location;
+  if (hash) {
+    const invitation = parseHash(hash);
+    if (invitation) keep(invitation);
+    else window.sessionStorage.removeItem(KEPT);
+    window.history.replaceState(null, '', pathname);
+  }
+  if (!kept()) return START;
   return { ...START, step: canSaveToDisk() ? 'open' : 'unsupported' };
 }
+
+// After these the invitation is of no further use.
+const SPENT: Ended[] = [
+  'expired',
+  'revoked',
+  'inuse',
+  'refused',
+  'declined',
+  'closed',
+  'left',
+  'lost',
+];
+
+export type Connect = (
+  invitation: Invitation,
+  emit: (event: ReceiveEvent) => void,
+) => { end(): void };
 
 const STEPS = ['Open', 'Code', 'Review', 'Folder', 'Transfer', 'Done'];
 const AT: Record<ReceiveState['step'], number> = {
@@ -45,6 +74,8 @@ const AT: Record<ReceiveState['step'], number> = {
   connecting: 0,
   code: 1,
   review: 2,
+  // Nothing is reviewed or saved yet, so those steps are not marked as done.
+  connected: 1,
   folder: 3,
   transfer: 4,
   done: 5,
@@ -57,12 +88,33 @@ const THEIRS: Record<ReceiveState['step'], [string, string]> = {
   connecting: ['Answering', 'Their computer must be on and Passage open.'],
   code: [SAMPLE_CODE, 'They compare it with what you tell them.'],
   review: ['Approved', 'Waiting for you to accept.'],
+  connected: ['Connected', 'Nothing is being sent.'],
   folder: ['Ready', 'Sending starts when you do.'],
   transfer: ['Sending', 'Their computer stays on until it finishes.'],
   done: ['Finished', 'They have been told it is saved.'],
 };
 
 const ENDED: Record<Ended, { title: string; happened: string; safe: string }> = {
+  unreachable: {
+    title: 'Can’t reach our connection server',
+    happened: 'The two devices couldn’t be introduced.',
+    safe: 'Nothing was saved. Check your internet connection and try again.',
+  },
+  lost: {
+    title: 'Connection lost',
+    happened: 'The direct connection dropped, and picking it up again isn’t built yet.',
+    safe: 'Nothing was saved. Ask the sender for a new link.',
+  },
+  left: {
+    title: 'The sender disconnected',
+    happened: 'They closed the connection.',
+    safe: 'Nothing was saved.',
+  },
+  closed: {
+    title: 'You disconnected',
+    happened: 'The sender has been told.',
+    safe: 'Nothing was saved.',
+  },
   offline: {
     title: 'The sender isn’t connected',
     happened:
@@ -107,30 +159,63 @@ const ENDED: Record<Ended, { title: string; happened: string; safe: string }> = 
   },
 };
 
-export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
-  const [state, dispatch] = useSlidingReducer(receiveReducer, initial ?? arrival());
-  const { step, mode, ended } = state;
+export function ReceiveFlow({
+  initial,
+  connect,
+}: {
+  initial?: ReceiveState;
+  /** Makes a real connection. Without it the screens are samples. */
+  connect?: Connect;
+}) {
+  const [start] = useState(() => ({ ...(initial ?? arrival()), live: !!connect }));
+  const [state, dispatch] = useSlidingReducer(receiveReducer, start);
+  const { step, mode, ended, live } = state;
   const [link, setLink] = useState('');
   const [badLink, setBadLink] = useState(false);
   // The same device test as for sending: a phone is told to use a computer, not another browser.
   const computer = useCanSend();
-  const send = (type: ReceiveEvent['type']) => () => dispatch({ type });
+  const [session] = useState(() => createSession<ReturnType<Connect>>());
+
+  useEffect(() => () => session.end(), [session]);
+
+  useEffect(() => {
+    if (ended && SPENT.includes(ended)) window.sessionStorage.removeItem(KEPT);
+  }, [ended]);
+
+  // What the person does also happens to the real connection.
+  const send = (type: Exclude<ReceiveEvent['type'], 'route'>) => () => {
+    if (type === 'cancelConnect' || type === 'decline') session.end();
+    dispatch({ type } as ReceiveEvent);
+    const invitation = (type === 'connect' || type === 'retry') && kept();
+    if (invitation && connect) {
+      session.start(connect(invitation, dispatch));
+    }
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!isInvitation(link)) return setBadLink(true);
+    const invitation = parseLink(link);
+    if (!invitation) return setBadLink(true);
+    keep(invitation);
     setLink('');
     dispatch({ type: canSaveToDisk() ? 'linkRead' : 'unsupported' });
   };
 
-  const [theirHead, theirText] = ended ? ['Closed', 'The connection has ended.'] : THEIRS[step];
+  const code = state.code || SAMPLE_CODE;
+  const [theirHead, theirText] = ended
+    ? ['Closed', 'There is no connection.']
+    : step === 'code'
+      ? [code, THEIRS.code[1]]
+      : THEIRS[step];
   const show = (title: string, body: ReactNode, controls: Control[] = [], announce?: string) => (
     <Frame
       steps={STEPS}
-      at={AT[step]}
+      // With approval off there was no code, so that step is not marked either.
+      at={step === 'connected' && !state.code ? 0 : AT[step]}
       linked={
         !ended &&
         (step === 'code' ||
+          step === 'connected' ||
           step === 'review' ||
           step === 'folder' ||
           step === 'done' ||
@@ -138,10 +223,10 @@ export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
       }
       theirs={{ who: 'The sender’s side', head: theirHead, text: theirText }}
       screen={ended ?? step}
-      sample={step !== 'paste' && step !== 'unsupported'}
+      sample={!live && step !== 'paste' && step !== 'unsupported'}
       title={title}
       announce={announce}
-      controls={<SampleControls controls={controls} />}
+      controls={<SampleControls controls={live ? [] : controls} />}
     >
       {body}
       {state.confirm && (
@@ -164,7 +249,7 @@ export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
       <>
         <Problem happened={happened} safe={safe} />
         <Actions>
-          {(ended === 'offline' || ended === 'nodirect') && (
+          {(ended === 'offline' || ended === 'nodirect' || ended === 'unreachable') && (
             <Button primary onClick={send('retry')}>
               Try again
             </Button>
@@ -217,10 +302,10 @@ export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
             safe="Nothing has connected. Copy the link and open it in Chrome or Edge on a computer."
           />
           <Actions>
-            {window.location.hash && (
+            {kept() && (
               <CopyButton
-                text={window.location.href}
-                failed="Couldn’t copy. Copy the address from the address bar."
+                text={formatLink(window.location.origin, kept()!)}
+                failed="Couldn’t copy. Copy the link from the message you were sent."
               />
             )}
             <Link to="/compatibility">Which browsers work</Link>
@@ -269,7 +354,7 @@ export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
       return show(
         'Read this code to the sender',
         <>
-          <p className="flow-code">{SAMPLE_CODE}</p>
+          <p className="flow-code">{code}</p>
           <p className="flow-lede">Waiting for them to approve…</p>
           <p className="muted">
             Say it by phone or in person. Nothing about the files is shown until they approve.
@@ -279,6 +364,22 @@ export function ReceiveFlow({ initial }: { initial?: ReceiveState }) {
           ['They approve', send('approved')],
           ['They refuse', send('refused')],
         ],
+      );
+    case 'connected':
+      return show(
+        'Connected',
+        <>
+          <p className="flow-lede">You are connected to the sender.</p>
+          <p className="muted">
+            Receiving files isn’t built yet, so nothing will arrive and nothing is saved.
+          </p>
+          <Connection up via={state.via} />
+          <Actions>
+            <Button onClick={send('decline')}>Disconnect</Button>
+          </Actions>
+        </>,
+        [],
+        'Connected.',
       );
     case 'review':
       return show(

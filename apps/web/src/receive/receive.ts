@@ -2,8 +2,21 @@
 // nothing about the files before approval, nothing is written before Accept, and "saved"
 // only after the browser has closed the file.
 
+import type { Route } from '@passage/ui/flow';
+
 export type Ended =
-  'offline' | 'nodirect' | 'expired' | 'revoked' | 'inuse' | 'refused' | 'declined' | 'cancelled';
+  | 'unreachable'
+  | 'lost'
+  | 'left'
+  | 'closed'
+  | 'offline'
+  | 'nodirect'
+  | 'expired'
+  | 'revoked'
+  | 'inuse'
+  | 'refused'
+  | 'declined'
+  | 'cancelled';
 
 export type ReceiveState = {
   step:
@@ -13,6 +26,7 @@ export type ReceiveState = {
     | 'connecting'
     | 'code'
     | 'review'
+    | 'connected'
     | 'folder'
     | 'transfer'
     | 'done';
@@ -21,9 +35,12 @@ export type ReceiveState = {
   confirm: boolean;
   folderChosen: boolean;
   skipped: boolean;
+  live: boolean;
+  code: string;
+  via: Route | null;
 };
 
-export type ReceiveEvent = {
+type Plain = {
   type:
     // the person
     | 'linkRead'
@@ -47,7 +64,8 @@ export type ReceiveEvent = {
     | 'retryFile'
     | 'finishWithout'
     // the engine
-    | 'needsApproval'
+    | 'unreachable'
+    | 'senderLeft'
     | 'approved'
     | 'refused'
     | 'offline'
@@ -65,6 +83,9 @@ export type ReceiveEvent = {
     | 'saved';
 };
 
+export type ReceiveEvent =
+  Plain | { type: 'needsApproval'; code?: string } | { type: 'route'; via: Route };
+
 export const START: ReceiveState = {
   step: 'paste',
   mode: 'moving',
@@ -72,17 +93,10 @@ export const START: ReceiveState = {
   confirm: false,
   folderChosen: false,
   skipped: false,
+  live: false,
+  code: '',
+  via: null,
 };
-
-/** Only the shape is checked. The secret after "#" is never kept, logged or sent. */
-export function isInvitation(address: string): boolean {
-  try {
-    const url = new URL(address.trim());
-    return url.pathname === '/r' && /^#1\.[\w-]+\.[\w-]+$/.test(url.hash);
-  } catch {
-    return false;
-  }
-}
 
 const CONNECT_ENDINGS = {
   offline: 'offline',
@@ -90,6 +104,7 @@ const CONNECT_ENDINGS = {
   expired: 'expired',
   revoked: 'revoked',
   inUse: 'inuse',
+  unreachable: 'unreachable',
 } as const;
 
 export function receiveReducer(state: ReceiveState, event: ReceiveEvent): ReceiveState {
@@ -101,10 +116,13 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
   });
 
   if (ended) {
-    const again = event.type === 'retry' && (ended === 'offline' || ended === 'nodirect');
+    const again =
+      event.type === 'retry' &&
+      (ended === 'offline' || ended === 'nodirect' || ended === 'unreachable');
     return again ? to({ ended: null, step: 'connecting' }) : state;
   }
   const receiving = step === 'transfer';
+  const reaching = step === 'connecting' || step === 'code';
 
   switch (event.type) {
     case 'linkRead':
@@ -120,20 +138,26 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
     case 'retry':
       return state;
     case 'needsApproval':
-      return step === 'connecting' ? to({ step: 'code' }) : state;
+      return step === 'connecting' ? to({ step: 'code', code: event.code ?? '' }) : state;
     case 'approved':
-      return step === 'connecting' || step === 'code' ? to({ step: 'review' }) : state;
+      return reaching ? to({ step: state.live ? 'connected' : 'review' }) : state;
+    case 'route':
+      return state.live ? { ...state, via: event.via } : state;
     case 'refused':
-      return step === 'code' ? to({ ended: 'refused' }) : state;
+      return reaching ? to({ ended: 'refused' }) : state;
+    case 'senderLeft':
+      return reaching || step === 'connected' ? to({ ended: 'left' }) : state;
     case 'offline':
     case 'noDirect':
     case 'expired':
     case 'revoked':
     case 'inUse':
-      return step === 'connecting' ? to({ ended: CONNECT_ENDINGS[event.type] }) : state;
+    case 'unreachable':
+      return reaching ? to({ ended: CONNECT_ENDINGS[event.type] }) : state;
     case 'accept':
       return step === 'review' ? to({ step: 'folder' }) : state;
     case 'decline':
+      if (step === 'connected') return to({ ended: 'closed' });
       return step === 'review' || (receiving && mode === 'return')
         ? to({ ended: 'declined' })
         : state;
@@ -148,6 +172,7 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
     case 'resume':
       return receiving && mode === 'paused' ? to({ mode: 'moving' }) : state;
     case 'connectionLost':
+      if (step === 'connected') return to({ ended: 'lost' });
       return receiving && (mode === 'moving' || mode === 'paused') ? to({ mode: 'lost' }) : state;
     case 'connectionRestored':
       return receiving && mode === 'lost' ? to({ mode: 'moving' }) : state;

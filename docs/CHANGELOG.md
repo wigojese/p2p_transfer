@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 9: signaling server, protocol package, browser and Rust connection code, connection tests. Two devices connect; nothing is sent.
+- Stage 8 approved, committed and pushed.
 - Stage 8: sending and receiving screens with marked sample data; privacy, Windows app and compatibility pages.
 - Stage 7 approved, committed and pushed.
 - Stage 7: landing page with the interactive 40px grid, file and folder selection, and sideways travel.

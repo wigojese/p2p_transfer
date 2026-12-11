@@ -84,4 +84,4 @@ Added beyond the list: `w-receive` (paste a link), `s-approve`, `s-mismatch`, `r
 All screens above exist in the product with sample data; `/preview` (development only) opens each by id. Dialogs are native modal dialogs; status changes are announced.
 
 ## Not covered by the prototype
-Dialog focus trapping and screen reader announcements (built and tested in Stage 8); the browser's own folder picker, permission and leave-page prompts; transfer history in the app; the local network connection label (only "direct" and "no connection" are shown); the "can run code" warning in `r-review`.
+Dialog focus trapping and screen reader announcements (built and tested in Stage 8); the browser's own folder picker, permission and leave-page prompts; transfer history in the app; the "can run code" warning in `r-review`.

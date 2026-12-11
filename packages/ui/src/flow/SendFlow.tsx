@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../Button';
 import { formatSize } from './files';
 import {
@@ -16,7 +16,15 @@ import {
 } from './parts';
 import { usePickers } from './pickers';
 import { SAMPLE_CODE, SAMPLE_ITEMS, SAMPLE_LINK, SAMPLE_TOTAL } from './sample';
-import { sendReducer, START, type SendEvent, type SendState } from './send';
+import {
+  sendReducer,
+  START,
+  type SendEvent,
+  type SenderLink,
+  type SendState,
+  type StartSender,
+} from './send';
+import { createSession } from './session';
 
 type Props = {
   /** The website sends from a tab; the Windows app can pick up again after closing. */
@@ -24,6 +32,10 @@ type Props = {
   initial?: SendState;
   /** A link to the Windows app, offered by the website. */
   appLink?: ReactNode;
+  /** Makes a real connection. Without it the screens are samples. */
+  connect?: StartSender;
+  /** True while leaving the screen would end a working link. */
+  onBusy?: (busy: boolean) => void;
 };
 
 const THEIRS: Record<SendState['step'], [string, string]> = {
@@ -32,11 +44,43 @@ const THEIRS: Record<SendState['step'], [string, string]> = {
   who: ['Nothing yet', 'No link exists.'],
   link: ['The link', 'They open it and press Connect. Nothing about the files is shown yet.'],
   code: [SAMPLE_CODE, 'Their screen asks them to read this code to you.'],
+  connected: ['Connected', 'Nothing is being sent.'],
   transfer: ['Saving as it arrives', 'Each piece is checked before it counts.'],
   done: ['In their folder', 'Checked and saved.'],
 };
 
-const ENDED = {
+type Ending = { title: string; happened: string; safe: string };
+
+// Where nothing has been sent, the sample wording would be untrue.
+const LIVE_ENDED: Partial<Record<NonNullable<SendState['ended']>, Ending>> = {
+  cancelled: {
+    title: 'Disconnected',
+    happened: 'You closed the connection, and the link no longer works.',
+    safe: 'Nothing was sent.',
+  },
+};
+
+const ENDED: Record<NonNullable<SendState['ended']>, Ending> = {
+  expired: {
+    title: 'This link expired',
+    happened: 'Nobody accepted it within 24 hours.',
+    safe: 'Nothing was sent.',
+  },
+  unreachable: {
+    title: 'Can’t reach our connection server',
+    happened: 'The link couldn’t be made or kept.',
+    safe: 'Nothing was sent. Check your internet connection and try again.',
+  },
+  lost: {
+    title: 'Connection lost',
+    happened: 'The direct connection dropped, and picking it up again isn’t built yet.',
+    safe: 'Nothing was sent.',
+  },
+  left: {
+    title: 'They disconnected',
+    happened: 'The other side closed the connection.',
+    safe: 'Nothing was sent.',
+  },
   mismatch: {
     title: 'Nothing was sent',
     happened: 'The connection was closed and the link no longer works.',
@@ -59,13 +103,38 @@ const ENDED = {
   },
 };
 
-export function SendFlow({ platform, initial = START, appLink }: Props) {
-  const [state, dispatch] = useSlidingReducer(sendReducer, initial);
-  const { step, mode, ended, confirm } = state;
+export function SendFlow({ platform, initial = START, appLink, connect, onBusy }: Props) {
+  const [state, dispatch] = useSlidingReducer(sendReducer, { ...initial, live: !!connect });
+  const { step, mode, ended, confirm, live } = state;
+  const [session] = useState(() => createSession<SenderLink>());
+  const busy = live && !ended && (step === 'link' || step === 'code' || step === 'connected');
+
+  useEffect(() => () => session.end(), [session]);
+
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    onBusy?.(true);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      onBusy?.(false);
+    };
+  }, [busy, onBusy]);
   const choosing = !ended && (step === 'select' || step === 'review');
   const pickers = usePickers((items) => dispatch({ type: 'picked', items }), choosing);
-  const send = (type: Exclude<SendEvent, { items: unknown } | { id: number }>['type']) => () =>
+  // What the person does also happens to the real connection.
+  const send = (type: Exclude<SendEvent, { items: unknown } | { id: number }>['type']) => () => {
+    if (type === 'codesMatch') session.get()?.approve();
+    if (type === 'codesDiffer') session.get()?.reject();
+    if (type === 'confirmed') session.get()?.revoke();
+    if (type === 'restart' || type === 'newLink') session.end();
     dispatch({ type } as SendEvent);
+  };
+  const createLink = () => {
+    dispatch({ type: 'createLink' });
+    session.start(connect?.(state.askFirst, dispatch) ?? null);
+  };
   const app = platform === 'app';
 
   const names = ['Files', 'Who', 'Link', 'Code', 'Transfer', 'Done'];
@@ -75,15 +144,28 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
     keys.splice(3, 1);
   }
 
-  const [theirHead, theirText] = ended ? ['Closed', 'The connection has ended.'] : THEIRS[step];
+  const code = state.code || SAMPLE_CODE;
+  const [theirHead, theirText] = ended
+    ? ['Closed', 'There is no connection.']
+    : step === 'code'
+      ? [code, THEIRS.code[1]]
+      : THEIRS[step];
   const frame = {
     steps: names,
-    at: step === 'select' ? 0 : keys.indexOf(step),
+    // Connected without anything being sent: the Transfer step has not been reached.
+    at:
+      step === 'select'
+        ? 0
+        : keys.indexOf(step === 'connected' ? (state.askFirst ? 'code' : 'link') : step),
     linked:
-      !ended && (step === 'code' || step === 'done' || (step === 'transfer' && mode !== 'lost')),
+      !ended &&
+      (step === 'code' ||
+        step === 'connected' ||
+        step === 'done' ||
+        (step === 'transfer' && mode !== 'lost')),
     theirs: { who: 'Their side', head: theirHead, text: theirText },
     screen: ended ?? step,
-    sample: !choosing && step !== 'who',
+    sample: !live && !choosing && step !== 'who',
   };
 
   const show = (title: string, body: ReactNode, controls: Control[] = [], announce?: string) => (
@@ -91,7 +173,7 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
       {...frame}
       title={title}
       announce={announce}
-      controls={<SampleControls controls={controls} />}
+      controls={<SampleControls controls={live ? [] : controls} />}
     >
       {body}
       {pickers.inputs}
@@ -105,7 +187,17 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
           onGo={send('confirmed')}
         />
       )}
-      {confirm === 'cancel' && (
+      {confirm === 'cancel' && step === 'connected' && (
+        <Confirm
+          title="Disconnect?"
+          text="The link stops working. Nothing has been sent."
+          keep="Stay connected"
+          go="Disconnect"
+          onKeep={send('keep')}
+          onGo={send('confirmed')}
+        />
+      )}
+      {confirm === 'cancel' && step === 'transfer' && (
         <Confirm
           title="Cancel this transfer?"
           text="They keep the 1 file already saved. The other 5 will not arrive, and the link stops working."
@@ -129,7 +221,7 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
   );
 
   if (ended) {
-    const { title, happened, safe } = ENDED[ended];
+    const { title, happened, safe } = (live && LIVE_ENDED[ended]) || ENDED[ended];
     return show(
       title,
       <>
@@ -212,10 +304,12 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
             </span>
           </label>
           <p className="muted">
-            Sending isn’t built yet. The next screens are samples and use made-up files, not yours.
+            {live
+              ? 'You can connect to the other person for real. Sending the files themselves isn’t built yet.'
+              : 'Sending isn’t built yet. The next screens are samples and use made-up files, not yours.'}
           </p>
           <Actions>
-            <Button primary onClick={send('createLink')}>
+            <Button primary onClick={createLink}>
               Create link
             </Button>
             <Button onClick={send('back')}>Back</Button>
@@ -233,19 +327,22 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
             </p>
           )}
           <label className="flow-field">
-            Private link (sample)
+            {live ? 'Private link' : 'Private link (sample)'}
             <input
               type="text"
               readOnly
-              value={SAMPLE_LINK}
+              value={live ? state.link : SAMPLE_LINK}
+              placeholder="Making your link…"
               onFocus={(event) => event.target.select()}
             />
           </label>
           <Actions>
-            <CopyButton
-              text={SAMPLE_LINK}
-              failed="Couldn’t copy. Select the link and press Ctrl+C."
-            />
+            {(!live || state.link) && (
+              <CopyButton
+                text={live ? state.link : SAMPLE_LINK}
+                failed="Couldn’t copy. Select the link and press Ctrl+C."
+              />
+            )}
             <Button onClick={() => dispatch({ type: 'ask', what: 'revoke' })}>Revoke link</Button>
           </Actions>
           <p className="muted">
@@ -267,15 +364,36 @@ export function SendFlow({ platform, initial = START, appLink }: Props) {
         'Does their code match?',
         <>
           <p className="flow-lede">Ask them to read you the code on their screen.</p>
-          <p className="flow-code">{SAMPLE_CODE}</p>
+          <p className="flow-code">{code}</p>
           <p className="muted">Check by phone or in person. They cannot see your file names yet.</p>
           <Actions>
             <Button primary onClick={send('codesMatch')}>
-              It matches, send
+              {live ? 'It matches, connect' : 'It matches, send'}
             </Button>
             <Button onClick={send('codesDiffer')}>It doesn’t match</Button>
           </Actions>
         </>,
+      );
+    case 'connected':
+      return show(
+        'Connected',
+        <>
+          <p className="flow-lede">
+            {state.askFirst
+              ? 'The codes matched and you approved them.'
+              : 'Someone opened your link. You chose not to compare codes.'}
+          </p>
+          <p className="muted">
+            Sending the files isn’t built yet. Nothing about them has been sent, not even their
+            names.
+          </p>
+          <Connection up via={state.via} />
+          <Actions>
+            <Button onClick={() => dispatch({ type: 'ask', what: 'cancel' })}>Disconnect</Button>
+          </Actions>
+        </>,
+        [],
+        'Connected.',
       );
     case 'done':
       return show(

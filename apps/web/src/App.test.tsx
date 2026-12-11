@@ -11,11 +11,11 @@ const open = (url: string) => {
 const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 
 describe('routes', () => {
-  it('leaves the secret part of a receive link untouched and unshown', () => {
-    open('/r#1.sample-room.sample-secret');
+  it('takes the secret out of the address bar and never shows it', () => {
+    open('/r#1.AAAAAAAAAAAAAAAAAAAAAA.SECRETsecretSECRETsecr');
     expect(title()).toBe('Open this link in Chrome or Edge');
-    expect(window.location.hash).toBe('#1.sample-room.sample-secret');
-    expect(document.body.innerHTML).not.toContain('sample-secret');
+    expect(window.location.hash).toBe('');
+    expect(document.body.innerHTML).not.toContain('SECRETsecret');
   });
 
   it('moves between pages and moves focus to the new heading', () => {

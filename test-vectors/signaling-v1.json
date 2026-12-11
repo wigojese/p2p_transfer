@@ -1,0 +1,27 @@
+{
+  "owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "room": "Zmh6rfhivXdsj8GLjp-OIA",
+  "secret": "AAAAAAAAAAAAAAAAAAAAAA",
+  "link": "https://example.invalid/r#1.Zmh6rfhivXdsj8GLjp-OIA.AAAAAAAAAAAAAAAAAAAAAA",
+  "sealed": [
+    {
+      "direction": "s2r",
+      "nonce": "AAAAAAAAAAAAAAAA",
+      "text": "{\"t\":\"hello\",\"v\":[1],\"note\":\"ünïcode ✓\"}",
+      "data": "AQAAAAAAAAAAAAAAAFVFnUPeWA-GXrIUmxj3Mz2JvIsqQptA2e5s7XAimhqjWW6rSjacS05Lw4Xjiaw55NwdiM5qfHGZ6f0Lgg"
+    },
+    {
+      "direction": "r2s",
+      "nonce": "AAAAAAAAAAAAAAAA",
+      "text": "{\"t\":\"hello\",\"v\":[1],\"note\":\"ünïcode ✓\"}",
+      "data": "AQAAAAAAAAAAAAAAAE60aihfCVENulb8--1qWJQXK7Xt47lADuvGk8E1hVgkGmIpk0f0yu3HZDVaP7f-Ly2aceunzWrzM2RuCg"
+    }
+  ],
+  "sdpFingerprint": "v=0\r\na=fingerprint:sha-256 66:44:88:D7:6E:86:88:3F:08:43:E9:8E:AF:19:D4:29:CD:75:05:86:C0:B3:2B:1F:F7:8C:DC:00:16:80:51:FF\r\n",
+  "senderFingerprint": "ZkSI126GiD8IQ-mOrxnUKc11BYbAsysf94zcABaAUf8",
+  "recipientFingerprint": "FWBQeGQMX3EWfCFTbT2ngnUGlHjro4hmg3NJQGFvM6U",
+  "senderRandom": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "recipientRandom": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "commitment": "Zmh6rfhivXdsj8GLjp-OIAiXFIVu4jOzkCpZHQ1fKSU",
+  "code": "533927"
+}

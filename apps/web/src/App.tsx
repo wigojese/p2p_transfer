@@ -3,9 +3,11 @@ import { SendFlow, startWith, type Item } from '@passage/ui/flow';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Landing } from './landing/Landing';
 import { useCanSend } from './landing/useCanSend';
+import { startRecipient } from './net/recipient';
+import { startSender } from './net/sender';
 import { Compatibility, Download, Privacy } from './pages';
 import { ReceiveFlow } from './receive/ReceiveFlow';
-import { Link, navigate, usePath } from './router';
+import { askBeforeLeaving, Link, navigate, usePath } from './router';
 
 // Development only: the build leaves this out.
 const Preview = import.meta.env.DEV ? lazy(() => import('./Preview')) : null;
@@ -26,6 +28,9 @@ const NAV = [
   ['/download', 'Windows app'],
 ] as const;
 
+const guard = (busy: boolean) =>
+  askBeforeLeaving(busy ? 'Leaving this page ends your link. Leave anyway?' : null);
+
 /** Sending is offered by device, never by window width. */
 function Send({ items, onTaken }: { items: Item[]; onTaken: () => void }) {
   const canSend = useCanSend();
@@ -37,6 +42,8 @@ function Send({ items, onTaken }: { items: Item[]; onTaken: () => void }) {
         platform="web"
         initial={startWith(items)}
         appLink={<Link to="/download">the Windows app</Link>}
+        connect={startSender}
+        onBusy={guard}
       />
     );
   }
@@ -115,7 +122,7 @@ export function App() {
         </main>
       ) : path === '/r' ? (
         <main>
-          <ReceiveFlow />
+          <ReceiveFlow connect={startRecipient} />
         </main>
       ) : path === '/privacy' ? (
         page(<Privacy />)

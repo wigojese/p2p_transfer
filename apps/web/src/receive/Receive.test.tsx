@@ -2,22 +2,23 @@ import { SAMPLE_ITEMS } from '@passage/ui/flow';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { media } from '../test/setup';
-import { isInvitation, receiveReducer, START, type ReceiveEvent } from './receive';
+import { receiveReducer, START, type ReceiveEvent } from './receive';
 import { ReceiveFlow } from './ReceiveFlow';
 
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(window, 'showDirectoryPicker');
   window.history.replaceState(null, '', '/');
+  window.sessionStorage.clear();
 });
 
 const run = (...types: ReceiveEvent['type'][]) =>
-  types.reduce((state, type) => receiveReducer(state, { type }), START);
+  types.reduce((state, type) => receiveReducer(state, { type } as ReceiveEvent), START);
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const showsAFile = () => SAMPLE_ITEMS.some((item) => document.body.textContent.includes(item.name));
 const arriveWithLink = () => {
   Object.assign(window, { showDirectoryPicker: () => {} });
-  window.history.replaceState(null, '', '/r#1.sample-room.sample-secret');
+  window.history.replaceState(null, '', '/r#1.AAAAAAAAAAAAAAAAAAAAAA.SECRETsecretSECRETsecr');
   render(<ReceiveFlow />);
 };
 
@@ -60,18 +61,18 @@ describe('order rules', () => {
 
 describe('arriving', () => {
   it('warns before connecting when the browser cannot save to disk', () => {
-    window.history.replaceState(null, '', '/r#1.sample-room.sample-secret');
+    window.history.replaceState(null, '', '/r#1.AAAAAAAAAAAAAAAAAAAAAA.SECRETsecretSECRETsecr');
     render(<ReceiveFlow />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Open this link in Chrome or Edge',
     );
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
-    expect(document.body.innerHTML).not.toContain('sample-secret');
+    expect(document.body.innerHTML).not.toContain('SECRETsecret');
   });
 
   it('sends a phone to a computer rather than to another browser', () => {
     media.delete('(any-pointer: fine)');
-    window.history.replaceState(null, '', '/r#1.sample-room.sample-secret');
+    window.history.replaceState(null, '', '/r#1.AAAAAAAAAAAAAAAAAAAAAA.SECRETsecretSECRETsecr');
     render(<ReceiveFlow />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Open this link on a computer',
@@ -80,17 +81,17 @@ describe('arriving', () => {
   });
 
   it('accepts only a complete link', () => {
-    expect(isInvitation('https://example.invalid/r#1.room.secret')).toBe(true);
-    expect(isInvitation('https://example.invalid/r')).toBe(false);
-    expect(isInvitation('https://example.invalid/r#1.room')).toBe(false);
-    expect(isInvitation('not a link')).toBe(false);
     Object.assign(window, { showDirectoryPicker: () => {} });
     render(<ReceiveFlow />);
     const input = screen.getByLabelText('Paste the link you were sent');
     fireEvent.change(input, { target: { value: 'https://example.invalid/r' } });
     press('Continue');
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    fireEvent.change(input, { target: { value: 'https://example.invalid/r#1.room.secret' } });
+    fireEvent.change(input, {
+      target: {
+        value: 'https://example.invalid/r#1.AAAAAAAAAAAAAAAAAAAAAA.SECRETsecretSECRETsecr',
+      },
+    });
     press('Continue');
     expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
   });

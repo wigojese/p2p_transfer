@@ -1,17 +1,42 @@
 import type { Item } from './files';
 
-// The sender's journey. Events from the person and from the engine go through here;
-// until the engine exists, the sample controls send the engine's events.
+// The sender's journey. Events from the person and from the engine go through here.
+// "live" screens are driven by a real connection; without one, the sample controls
+// send the engine's events.
+
+export type Route = 'local' | 'direct' | 'relayed';
+
+export type SenderLink = {
+  approve(): void;
+  reject(): void;
+  revoke(): void;
+  end(): void;
+};
+
+export type StartSender = (askFirst: boolean, emit: (event: SendEvent) => void) => SenderLink;
 
 export type SendState = {
-  step: 'select' | 'review' | 'who' | 'link' | 'code' | 'transfer' | 'done';
+  step: 'select' | 'review' | 'who' | 'link' | 'code' | 'connected' | 'transfer' | 'done';
   mode: 'moving' | 'paused' | 'lost' | 'finishing' | 'changed';
-  ended: 'mismatch' | 'cancelled' | 'revoked' | 'quit' | null;
+  ended:
+    | 'mismatch'
+    | 'cancelled'
+    | 'revoked'
+    | 'quit'
+    | 'expired'
+    | 'unreachable'
+    | 'lost'
+    | 'left'
+    | null;
   confirm: 'revoke' | 'cancel' | 'quit' | null;
   items: Item[];
   name: string;
   askFirst: boolean;
   skipped: boolean;
+  live: boolean;
+  link: string;
+  code: string;
+  via: Route | null;
 };
 
 export type SendEvent =
@@ -20,6 +45,9 @@ export type SendEvent =
   | { type: 'name'; name: string }
   | { type: 'askFirst'; value: boolean }
   | { type: 'ask'; what: 'revoke' | 'cancel' | 'quit' }
+  | { type: 'linkReady'; link: string }
+  | { type: 'recipientConnected'; code?: string }
+  | { type: 'route'; via: Route }
   | {
       type:
         // the person
@@ -37,7 +65,9 @@ export type SendEvent =
         | 'restart'
         | 'newLink'
         // the engine
-        | 'recipientConnected'
+        | 'recipientLeft'
+        | 'expired'
+        | 'unreachable'
         | 'connectionLost'
         | 'connectionRestored'
         | 'sourceChanged'
@@ -54,6 +84,10 @@ export const START: SendState = {
   name: '',
   askFirst: true,
   skipped: false,
+  live: false,
+  link: '',
+  code: '',
+  via: null,
 };
 
 export const startWith = (items: Item[]): SendState =>
@@ -63,10 +97,14 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
   const { step, mode, ended } = state;
   const to = (change: Partial<SendState>): SendState => ({ ...state, confirm: null, ...change });
   const sending = step === 'transfer' && !ended;
+  const waiting = step === 'link' || step === 'code';
+  const afterApproval = state.live ? 'connected' : 'transfer';
 
-  if (event.type === 'restart') return START;
-  if (event.type === 'newLink')
-    return ended && ended !== 'quit' ? to({ ...START, step: 'who', items: state.items }) : state;
+  const fresh = { ...START, live: state.live };
+  if (event.type === 'restart') return fresh;
+  if (event.type === 'newLink') {
+    return ended && ended !== 'quit' ? { ...fresh, step: 'who', items: state.items } : state;
+  }
   if (ended) return state;
 
   switch (event.type) {
@@ -89,11 +127,26 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
       return step === 'who' ? to({ step: 'review' }) : state;
     case 'createLink':
       return step === 'who' ? to({ step: 'link' }) : state;
+    case 'linkReady':
+      return step === 'link' ? to({ link: event.link }) : state;
     case 'recipientConnected':
       if (step !== 'link') return state;
-      return to({ step: state.askFirst ? 'code' : 'transfer', mode: 'moving' });
+      return to({
+        step: state.askFirst ? 'code' : afterApproval,
+        mode: 'moving',
+        code: event.code ?? '',
+      });
+    case 'recipientLeft':
+      // Before approval the link is simply waiting again.
+      if (step === 'code') return to({ step: 'link', code: '' });
+      return step === 'connected' ? to({ ended: 'left' }) : state;
+    case 'route':
+      return state.live ? { ...state, via: event.via } : state;
+    case 'expired':
+    case 'unreachable':
+      return waiting ? to({ ended: event.type }) : state;
     case 'codesMatch':
-      return step === 'code' ? to({ step: 'transfer', mode: 'moving' }) : state;
+      return step === 'code' ? to({ step: afterApproval, mode: 'moving' }) : state;
     case 'codesDiffer':
       return step === 'code' ? to({ ended: 'mismatch' }) : state;
     case 'pause':
@@ -101,6 +154,7 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
     case 'resume':
       return sending && mode === 'paused' ? to({ mode: 'moving' }) : state;
     case 'connectionLost':
+      if (step === 'connected') return to({ ended: 'lost' });
       return sending && (mode === 'moving' || mode === 'paused') ? to({ mode: 'lost' }) : state;
     case 'connectionRestored':
       return sending && mode === 'lost' ? to({ mode: 'moving' }) : state;
@@ -116,7 +170,10 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
       // "Saved" only after the other side finished writing.
       return sending && mode === 'finishing' ? to({ step: 'done' }) : state;
     case 'ask': {
-      const allowed = event.what === 'revoke' ? step === 'link' : sending && mode !== 'finishing';
+      const allowed =
+        event.what === 'revoke'
+          ? waiting
+          : (sending && mode !== 'finishing') || (event.what === 'cancel' && step === 'connected');
       return allowed ? { ...state, confirm: event.what } : state;
     }
     case 'keep':

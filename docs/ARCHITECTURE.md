@@ -1,6 +1,6 @@
 # Architecture
 
-Stage 4, 2026-12-11. Status: **approved**. A design, not a description of existing code. Security reasoning: [SECURITY_THREAT_MODEL.md](SECURITY_THREAT_MODEL.md). Measurements behind it: [../poc/README.md](../poc/README.md).
+Stage 4, 2026-12-11. Status: **approved**. A design; section 8 says what exists in code. Security reasoning: [SECURITY_THREAT_MODEL.md](SECURITY_THREAT_MODEL.md). Measurements behind it: [../poc/README.md](../poc/README.md).
 
 ## 1. Components
 
@@ -30,7 +30,7 @@ Solid thick line: file data. Dotted: everything else. No service in this picture
 | Desktop app | Choose files, invite, approve, send | Tauri 2, React, TypeScript |
 | Transfer engine | Connections, reading, hashing, state | Rust, webrtc-rs 0.21.3, BLAKE3, SQLite |
 | Web app | Website, receiving, basic sending (D2) | React, Vite, TypeScript, hash-wasm |
-| Signaling server | Match two devices, pass sealed messages | WebSocket service; hosting chosen in Stage 9 |
+| Signaling server | Match two devices, pass sealed messages | WebSocket service (`ws` on Node); hosting not chosen yet |
 | STUN | Public address discovery | Cloudflare's public server, disclosed |
 
 ## 2. Signaling flow
@@ -51,7 +51,18 @@ sequenceDiagram
   Note over S,R: direct encrypted channel opens, signaling no longer needed
 ```
 
-The server keeps a room only while the sender is connected and stores nothing on disk. If the sender is offline the recipient is told exactly that. "Expired", "revoked" and "already in use" are sealed answers from the sender.
+The server keeps a room only while the sender is connected and stores nothing on disk. If the sender is offline the recipient is told exactly that. "Expired", "revoked" and "already in use" are sealed answers from the sender, so they are given only while the sender is still running; afterwards the recipient is told the sender isn't connected.
+
+**Wire format (built, Stage 9).** One WebSocket at `/signal`, JSON text frames.
+
+| Direction | Frames |
+|---|---|
+| To server | `register {owner}`, `join {room}`, `msg {data, to?}`, `drop {to}` |
+| From server | `registered {room}`, `joined`, `msg {data, from?}`, `left {from}`, `error {code}` |
+
+`data` is `[1][12-byte nonce][AES-256-GCM]`, base64url, with a separate HKDF key per direction and the room and direction as additional data. Inside: `hello`, `offer`, `answer`, `candidate`, `refused`. On the direct channel (`control`): `commit`, `random`, `reveal`, `approved`, `ping` every 3 s (lost after 10 s), `bye {reason}`. Exact shapes and limits: `packages/protocol/src/messages.ts`, mirrored in `crates/transfer-core/src/protocol.rs`.
+
+Server limits: 16 KiB a frame; per address 60 connections, 30 rooms and 10 failed joins a minute; 3 unfinished recipients a room; 200 messages a connection. It writes no logs about rooms or visitors.
 
 ## 3. Data flow after connecting
 
@@ -121,14 +132,15 @@ packages/ui/         design tokens, font, shared components and the sending scre
 crates/transfer-core/  Rust engine, behind one connection interface
 packages/protocol/   message types and validation (TypeScript)
 services/signaling/  the WebSocket server
-test-vectors/        sealing, hashing and path cases both languages must pass
+test-vectors/        sealing and code cases both languages must pass (hashing and path cases later)
+e2e/                 connection tests with real browsers
 ```
 
-Since Stage 6: `apps/`, `packages/ui` and `crates/transfer-core` exist. `packages/protocol`, `services/signaling` and `test-vectors` are created when their stages need them.
+All exist since Stage 9. The Windows window does not call the Rust connection code yet (Stage 11).
 
 ## 9. Dependencies
 
-Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`. Web: React, Vite, TypeScript 6, hash-wasm. Exact versions are pinned in the package files and lock files (set in Stage 6); engine crates are added with the code that uses them. Risks: section 12 of the threat model.
+Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`. Web: React, Vite, TypeScript 6, hash-wasm. Exact versions are pinned in the package files and lock files (set in Stage 6); engine crates are added with the code that uses them. Added in Stage 9: see DECISIONS. Risks: section 12 of the threat model.
 
 ## 10. Still unproven
 
@@ -136,4 +148,4 @@ Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`
 
 **What two-computer tests could still change:** number of channels or connections, message size, block and window sizes, and where receiving work runs. The security design does not depend on these.
 
-Two computers on real networks; speed (7 to 18 MB/s measured on one machine, cause unknown); sizes above 10 GiB; STUN and NAT; high latency; local-network use without internet; the sealed handshake itself. Nothing here shows 300 GB readiness.
+Two computers on real networks; speed (7 to 18 MB/s measured on one machine, cause unknown); sizes above 10 GiB; STUN and NAT; high latency; local-network use without internet. (The sealed handshake is now tested, on one computer.) Nothing here shows 300 GB readiness.

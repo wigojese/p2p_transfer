@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "services/*"
   ],
   "engines": {
     "node": ">=24"
@@ -20,6 +21,9 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:connect": "npm run build -w @passage/web && node e2e/connect.mjs",
+    "test:native": "npm run build -w @passage/web && cargo build -p transfer-core --example send && node e2e/native.mjs",
+    "signal": "npm start -w @passage/signaling",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
   },
@@ -30,12 +34,14 @@
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.3.1",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.2.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
     "jsdom": "31.2.0",
+    "playwright-core": "1.66.0",
     "prettier": "3.10.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",

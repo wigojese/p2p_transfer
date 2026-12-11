@@ -2,7 +2,7 @@
 
 Stage 4, 2026-12-11. Status: **approved**. This is a design; no product code exists. The components and flows it refers to are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Status words: **Tested** (shown in a Stage 3 or 4 experiment), **Designed** (specified, not built), **Open** (needs a check), **Accepted** (a risk we keep and disclose).
+Status words: **Tested** (shown by an experiment or an automated test), **Designed** (specified, not built), **Open** (needs a check), **Accepted** (a risk we keep and disclose).
 
 ## 1. Goals and non-goals
 
@@ -31,10 +31,10 @@ The invitation link is `https://<site>/r#1.<roomId>.<secret>`. Everything that m
 
 Two links in one chain, both required:
 
-1. **The secret authenticates the connection details.** Every signaling message, including each side's DTLS certificate fingerprint, is sealed with a key derived from the secret. A server or network attacker without the secret cannot swap a fingerprint. **Designed.**
+1. **The secret authenticates the connection details.** Every signaling message, including each side's DTLS certificate fingerprint, is sealed with a key derived from the secret. A server or network attacker without the secret cannot swap a fingerprint. **Built and tested** (Stage 9, both implementations).
 2. **The transport enforces the fingerprint.** DTLS only completes with the certificate named in the message. **Tested** for webrtc-rs 0.21.3 with Chrome 158: altering the answer or the offer ended in `failed`; a removed fingerprint was refused by the library when reading the description (`ErrSessionDescriptionNoFingerprint`). In all three no channel opened and no bytes moved; untouched runs before and after passed.
 
-webrtc-rs turns ordinary certificate verification off and relies on its fingerprint check alone. **Rule:** product code must never call `with_disable_certificate_fingerprint_verification`; a tampered-fingerprint test stays in the test suite. A refused description must end that session only, never the app (the test program exited).
+webrtc-rs turns ordinary certificate verification off and relies on its fingerprint check alone. **Rule:** product code must never call `with_disable_certificate_fingerprint_verification`; a tampered-fingerprint test stays in the test suite (`crates/transfer-core/tests/connection.rs`; the ban is checked by `tests/rules.rs`). A refused description must end that session only, never the app (the test program exited).
 
 ## 4. Cryptographic protocol
 
@@ -49,7 +49,7 @@ Standard primitives only: HKDF-SHA-256, AES-256-GCM, HMAC-SHA-256 (WebCrypto in 
 
 **Inside the open channel, before anything about the files.** "Fingerprints" means both DTLS certificate fingerprints of this connection.
 
-- **Returning recipient:** each side proves it holds the recipient key with HMAC over its role, both fingerprints and fresh random values. A new connection replaces a healthy one only after this succeeds.
+- **Returning recipient** (not built; Stage 12): each side proves it holds the recipient key with HMAC over its role, both fingerprints and fresh random values. A new connection replaces a healthy one only after this succeeds.
 - **New recipient, when approval is on:** commit, then reveal.
   1. Sender sends SHA-256 of a random value `s`.
   2. Recipient sends a random value `r`.
@@ -64,7 +64,7 @@ Alternatives not chosen: signing only the descriptions with HMAC (same effort, l
 
 - **Guessing:** 128-bit secret and room ID; the server also rate limits.
 - **Opening the link does nothing by itself.** No connection is made until the person presses **Connect**, so link previews and scanners cannot use it up.
-- **One recipient (D4).** On approval (or on first connection when approval is off), the recipient creates a 32-byte recipient key and sends it over the encrypted channel. From then on the invitation answers only to proof of that key. The browser stores it as a non-extractable key.
+- **One recipient (D4).** On approval (or on first connection when approval is off), the recipient creates a 32-byte recipient key and sends it over the encrypted channel. From then on the invitation answers only to proof of that key. The browser stores it as a non-extractable key. (Not built; Stage 12. Until then the first recipient holds the link for as long as the sender runs.)
 - **Sender approval (D5):** on by default, with the 6-digit comparison of section 4. **No file names or sizes are sent until the sender approves.** The cost: the sender must be at the computer when the recipient connects. With approval off for an invitation, whoever opens the link first gets the files.
 - **Expiry:** not accepted within 24 hours (D3): refused. Once accepted, the 24 hours no longer apply; it stays resumable until done or cancelled, and lapses after 7 days without activity (D6).
 - **Revoke:** the sender stops answering and closes any connection. Data already received stays with the recipient.
@@ -149,10 +149,10 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 
 | Threat | Response | Status |
 |---|---|---|
-| Someone else gets the link first | Sender approval before any file details; the intended recipient sees "already in use". No protection with approval off | Designed |
-| A link holder poses as the sender, or sits in the middle | The server requires the owner token for the sender's place. Against a link holder **and** a hostile server, only comparing codes helps | Designed; accepted when codes are not compared |
-| Flooding the signaling server or the sender | Size and rate limits, at most 3 unaccepted connections, rooms exist only while the sender is connected | Designed |
+| Someone else gets the link first | Sender approval before any file details; the intended recipient sees "already in use". No protection with approval off | "Already in use" tested (Stage 9). Approval before file details: Designed (no details exist yet) |
+| A link holder poses as the sender, or sits in the middle | The server requires the owner token for the sender's place (tested). Against a link holder **and** a hostile server, only comparing codes helps | Designed; accepted when codes are not compared |
+| Flooding the signaling server or the sender | Size and rate limits, at most 3 unaccepted connections, rooms exist only while the sender is connected | Server limits tested (Stage 9); the sender's limit of 3 is built, not tested; no load test |
 | Hostile server denies or delays service | Cannot be prevented; no data is exposed | Accepted |
 | A sender types someone else's name | Shown as a name they typed, not verified; the code comparison identifies the person | Designed |
-| Malformed protocol messages | Strict parsing with size limits; fuzz tests (Stage 14) | Designed |
+| Malformed protocol messages | Strict parsing with size limits; fuzz tests (Stage 14) | Built; fuzzing Designed |
 | Disk fills, drive removed | Stop cleanly, keep state, explain | Designed |

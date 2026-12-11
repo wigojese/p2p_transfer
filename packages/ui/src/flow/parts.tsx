@@ -1,9 +1,9 @@
 // The pieces every transfer screen is made of: your side, the link, their side.
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
-  useReducer,
   useRef,
   useState,
   type ReactNode,
@@ -14,25 +14,38 @@ import { ProgressMap } from '../ProgressMap';
 import './flow.css';
 import { formatSize, plural, totals, type Item } from './files';
 import { SAMPLE_DONE, SAMPLE_TOTAL } from './sample';
+import type { Route } from './send';
 
 type Screen = { step: string; ended: string | null };
 
 const BACKWARD = ['back', 'restart', 'newLink', 'cancelConnect', 'remove'];
 
-/** A reducer whose step changes slide sideways, where the browser can and motion is welcome. */
+/**
+ * A reducer whose step changes slide sideways, where the browser can and motion is welcome.
+ * The state is worked out as each event arrives, so events from the network keep their
+ * order even while a slide is still waiting to start.
+ */
 export function useSlidingReducer<S extends Screen, E extends { type: string }>(
   reducer: (state: S, event: E) => S,
   initial: S,
 ) {
-  const [state, apply] = useReducer(reducer, initial);
-  const dispatch = (event: E) => {
-    const next = reducer(state, event);
-    const moves = next.step !== state.step || next.ended !== state.ended;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!moves || still || !document.startViewTransition) return apply(event);
-    document.documentElement.dataset.slide = BACKWARD.includes(event.type) ? 'back' : 'forward';
-    document.startViewTransition(() => flushSync(() => apply(event)));
-  };
+  const [state, setState] = useState(initial);
+  const latest = useRef(state);
+  const dispatch = useCallback(
+    (event: E) => {
+      const before = latest.current;
+      const next = reducer(before, event);
+      if (next === before) return;
+      latest.current = next;
+      const show = () => setState(latest.current);
+      const moves = next.step !== before.step || next.ended !== before.ended;
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!moves || still || !document.startViewTransition) return show();
+      document.documentElement.dataset.slide = BACKWARD.includes(event.type) ? 'back' : 'forward';
+      document.startViewTransition(() => flushSync(show));
+    },
+    [reducer],
+  );
   return [state, dispatch] as const;
 }
 
@@ -219,10 +232,18 @@ export function Problem({ happened, safe }: { happened: string; safe: string }) 
   );
 }
 
-export function Connection({ up }: { up: boolean }) {
+const ROUTES: Record<Route, string> = {
+  local: 'Local network connection, encrypted',
+  direct: 'Direct connection, encrypted',
+  relayed: 'Relayed connection, encrypted',
+};
+
+export function Connection({ up, via = 'direct' }: { up: boolean; via?: Route | null }) {
   return (
     <details className="flow-connection">
-      <summary>{up ? 'Direct connection, encrypted' : 'No connection right now'}</summary>
+      <summary>
+        {!up ? 'No connection right now' : via ? ROUTES[via] : 'Connected, encrypted'}
+      </summary>
       <p>
         Files go straight between the two devices, with no relay. A small server only helps them
         find each other. Each side can see the other’s IP address.

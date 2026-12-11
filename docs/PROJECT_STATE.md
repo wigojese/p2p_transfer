@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 9 (signaling and connection infrastructure), in progress.
+**Current stage:** 9A (research for the background agent), in progress.
 
 | Stage | Status |
 |---|---|
@@ -15,13 +15,16 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 6 Scaffold and design system | Approved (Crossing) |
 | 7 Landing page and hero | Approved |
 | 8 Sending and receiving interface | Approved |
-| 9 Signaling and connection | In progress |
+| 9 Signaling and connection | Approved |
+| 9A Background agent research | In progress |
 | All others | Not started |
 
-**Implementation:** landing page, sending and receiving screens (sample data after the file list), information pages and a desktop window with the sending screens; no transfer code. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
+**Implementation:** landing page, sending and receiving screens (sample data after the file list), information pages and a desktop window with the sending screens; no transfer code. The website really connects two devices (codes, approval, refusals); the Rust engine does the same but the Windows window does not use it yet. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** build Stage 9.
+**Next action:** finish step 9A, report, stop. Do not start Stage 10 without approval.
 
-**Open:** test hardware unconfirmed. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
+**New requirement (2026-12-11):** persistent background agent, [BACKGROUND_AGENT.md](BACKGROUND_AGENT.md). It conflicts with per-file browser resume. Step 9A before Stage 10 is approved.
+
+**Open:** hosting not chosen; test hardware unconfirmed; nothing tested between two computers. See [TECH_RESEARCH.md](TECH_RESEARCH.md).
 
 **Toolchain (checked 2026-12-11):** Rust 1.100.1 MSVC on `D:\rust` (a test program compiled and ran), Visual Studio Community 2022 with C++ x64 tools, Windows SDK 10.0.26100. CMake not installed. Free space before the Rust install: C: 30.9 GB, D: 54.4 GB. The project path contains a space.

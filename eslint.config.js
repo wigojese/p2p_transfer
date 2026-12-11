@@ -12,6 +12,8 @@ export default tseslint.config(
   tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
   { languageOptions: { globals: globals.browser } },
+  // Test runners: Node code with functions that run inside the browser.
+  { files: ['e2e/**'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
   {
     rules: {
       // File names and other peer-supplied text must never be turned into HTML.

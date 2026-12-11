@@ -18,7 +18,14 @@ export function usePath(): string {
   return path;
 }
 
+// A question asked before leaving a page that is doing something.
+let question: string | null = null;
+export const askBeforeLeaving = (text: string | null) => {
+  question = text;
+};
+
 export function navigate(to: string) {
+  if (question && to !== window.location.pathname && !window.confirm(question)) return;
   window.history.pushState(null, '', to);
   window.dispatchEvent(new Event(NAVIGATE));
 }
