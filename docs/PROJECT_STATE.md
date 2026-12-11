@@ -2,7 +2,7 @@
 
 Updated 2026-12-11. Check the code and files before trusting this.
 
-**Current stage:** 11 (Windows app), in progress.
+**Current stage:** 11 (Windows app), built and reported; waiting for approval.
 
 | Stage | Status |
 |---|---|
@@ -18,12 +18,14 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 9 Signaling and connection | Approved |
 | 9A Background agent research | Approved |
 | 10 Browser transfer engine | Approved |
-| 11 Windows app | In progress |
+| 11 Windows app | Awaiting approval |
 | All others | Not started |
 
-**Implementation:** the website transfers files and folders between two browsers (installed Chrome and Edge, one computer): 4 GiB tested into the browser's private storage, 1 GiB into a real folder. A dropped connection ends the transfer. The Rust engine only connects; the Windows window does not use it. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
+**Implementation:** the website transfers files and folders between two browsers (installed Chrome and Edge, one computer): 4 GiB tested into the browser's private storage, 1 GiB into a real folder. The Windows app sends to a browser, keeps going with its window closed, and lists past transfers (debug build, one computer, native 1 GiB). A dropped connection, a quit or a restart ends the transfer. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** build Stage 11, report, stop. Reconnect and "continue later" stay in Stage 12.
+**Next action:** the user reviews Stage 11. Not committed. Stage 12 (reconnect, recipient key, resume, "continue later") needs approval.
+
+**Unchecked in the Windows app:** start at sign-in, that a notification appears, stay awake, drag and drop, the Windows file dialog, release build behaviour, another Windows account.
 
 **New requirement (2026-12-11):** persistent background agent, [BACKGROUND_AGENT.md](BACKGROUND_AGENT.md). It conflicts with per-file browser resume. Step 9A before Stage 10 is approved.
 

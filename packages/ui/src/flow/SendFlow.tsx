@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../Button';
-import { formatSize, plural, toOffer, totals } from './files';
+import { formatSize, plural, toOffer, totals, type Item } from './files';
 import {
   Actions,
   Confirm,
@@ -37,6 +37,13 @@ type Props = {
   connect?: StartSender;
   /** True while leaving the screen would end a working link. */
   onBusy?: (busy: boolean) => void;
+  /** The Windows app picks files itself; the page only gets names and sizes. */
+  native?: {
+    choose(folder: boolean): Promise<Item[]>;
+    onDrop(take: (items: Item[]) => void): () => void;
+  };
+  /** Joins a transfer that is already running. */
+  resume?: (emit: (event: SendEvent) => void) => SenderLink;
 };
 
 const THEIRS: Record<SendState['step'], [string, string]> = {
@@ -114,9 +121,9 @@ const ENDED: Record<NonNullable<SendState['ended']>, Ending> = {
     safe: 'Nothing was sent.',
   },
   quit: {
-    title: 'Passage is closed',
-    happened: 'Sending stopped for now.',
-    safe: 'Open the app again and it continues with the same link. It lapses after 7 days without activity.',
+    title: 'Passage was closed',
+    happened: 'Sending stopped before it finished, and the link no longer works.',
+    safe: 'They keep the files already saved. Continuing later isn’t built yet.',
   },
   cancelled: {
     title: 'Transfer cancelled',
@@ -125,7 +132,8 @@ const ENDED: Record<NonNullable<SendState['ended']>, Ending> = {
   },
 };
 
-export function SendFlow({ platform, initial = START, appLink, connect, onBusy }: Props) {
+export function SendFlow(props: Props) {
+  const { platform, initial = START, appLink, connect, onBusy, native, resume } = props;
   const [state, dispatch] = useSlidingReducer(sendReducer, { ...initial, live: !!connect });
   const { step, mode, ended, confirm, live } = state;
   const [session] = useState(() => createSession<SenderLink>());
@@ -136,6 +144,16 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
   const sum = totals(state.items);
 
   useEffect(() => () => session.end(), [session]);
+
+  // Joined once: the transfer was there before this screen.
+  const [joined] = useState(() => resume);
+  useEffect(() => {
+    if (joined) session.start(joined(dispatch));
+  }, [joined, session, dispatch]);
+  useEffect(
+    () => native?.onDrop((items) => dispatch({ type: 'picked', items })),
+    [native, dispatch],
+  );
 
   useEffect(() => {
     if (!busy) return;
@@ -148,7 +166,13 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
     };
   }, [busy, onBusy]);
   const choosing = !ended && (step === 'select' || step === 'review');
-  const pickers = usePickers((items) => dispatch({ type: 'picked', items }), choosing);
+  const pickers = usePickers((items) => dispatch({ type: 'picked', items }), choosing && !native);
+  const choose = (folder: boolean) => () => {
+    if (native) {
+      void native.choose(folder).then((items) => dispatch({ type: 'picked', items }));
+    } else if (folder) pickers.chooseFolder();
+    else pickers.chooseFiles();
+  };
   // What the person does also happens to the real connection.
   const send = (type: Exclude<SendEvent, { items: unknown } | { id: number }>['type']) => () => {
     if (type === 'codesMatch') session.get()?.approve();
@@ -164,9 +188,11 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
   };
   const createLink = () => {
     dispatch({ type: 'createLink' });
-    session.start(connect?.(state.askFirst, dispatch, toOffer(state.items, state.name)) ?? null);
+    const offer = toOffer(state.items, state.name);
+    session.start(connect?.(state.askFirst, dispatch, offer, state.items) ?? null);
   };
   const app = platform === 'app';
+  const leftOut = state.items.reduce((count, item) => count + (item.leftOut ?? 0), 0);
 
   const names = ['Files', 'Who', 'Link', 'Code', 'Transfer', 'Done'];
   const keys: SendState['step'][] = ['review', 'who', 'link', 'code', 'transfer', 'done'];
@@ -249,7 +275,7 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
       {confirm === 'quit' && (
         <Confirm
           title="Quit while sending?"
-          text="Sending stops. Open the app again and it continues with the same link. It lapses after 7 days without activity."
+          text="Sending stops and the link no longer works. Continuing later isn’t built yet."
           keep="Keep sending"
           go="Quit"
           onKeep={send('keep')}
@@ -284,10 +310,10 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
         <>
           <div className="flow-disc" data-dragging={pickers.dragging || undefined}>
             <p role="status">{pickers.message ?? 'Drop your files here.'}</p>
-            <Button primary onClick={pickers.chooseFiles}>
+            <Button primary onClick={choose(false)}>
               Choose files
             </Button>
-            <Button onClick={pickers.chooseFolder}>Choose a folder</Button>
+            <Button onClick={choose(true)}>Choose a folder</Button>
           </div>
         </>,
         [],
@@ -297,6 +323,12 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
         'Ready to send',
         <>
           <FileList items={state.items} onRemove={(id) => dispatch({ type: 'remove', id })} />
+          {leftOut > 0 && (
+            <p className="muted">
+              {plural(leftOut, 'item')} inside will not be sent: hidden Windows system files and
+              links to other places.
+            </p>
+          )}
           <p className="muted">
             Only names and sizes have been looked at. Nothing has left this computer.
           </p>
@@ -307,8 +339,8 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
             <Button primary onClick={send('continue')}>
               Continue
             </Button>
-            <Button onClick={pickers.chooseFiles}>Add files</Button>
-            <Button onClick={pickers.chooseFolder}>Add a folder</Button>
+            <Button onClick={choose(false)}>Add files</Button>
+            <Button onClick={choose(true)}>Add a folder</Button>
           </Actions>
         </>,
       );
@@ -387,7 +419,9 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
             hours if nobody accepts.
           </p>
           {app ? (
-            <p className="muted">Keep this computer on and Passage open.</p>
+            <p className="muted">
+              Keep this computer on. You can close this window: Passage stays in the system tray.
+            </p>
           ) : (
             appLink && (
               <p className="muted">For very large files, {appLink} can resume after a restart.</p>
@@ -486,7 +520,9 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
           Everything is sent. Their browser is writing the last file to disk, which can take a while
           for large files.
         </p>
-        <p className="muted">Keep {app ? 'the app' : 'this tab'} open until it says saved.</p>
+        <p className="muted">
+          {app ? 'Keep this computer on' : 'Keep this tab open'} until it says saved.
+        </p>
       </>,
       [['They finish saving', send('saved')]],
       'Everything is sent. They are finishing the save.',
@@ -515,7 +551,7 @@ export function SendFlow({ platform, initial = START, appLink, connect, onBusy }
   const title = { moving: 'Sending', paused: 'Paused', lost: 'Connection interrupted' }[mode];
   const explain = {
     moving: app
-      ? 'Keep this computer on and Passage open.'
+      ? 'Keep this computer on. Closing this window does not stop it.'
       : 'Keep this tab open. A reload or close ends the transfer.',
     paused: 'Nothing is lost while both sides stay open.',
     lost: 'Reconnecting. It continues from the last saved piece.',

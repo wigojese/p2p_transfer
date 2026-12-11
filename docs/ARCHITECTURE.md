@@ -7,8 +7,8 @@ Stage 4, 2026-12-11. Status: **approved**. A design; section 8 says what exists 
 ```mermaid
 flowchart LR
   subgraph S["Sender computer"]
-    UI["App window<br/>React, in Tauri"] -->|"narrow commands"| CORE["Transfer engine<br/>Rust, webrtc-rs"]
-    CORE --- DB[("SQLite state")]
+    UI["App window<br/>React, in Tauri"] -->|"narrow commands, local pipe"| CORE["Passage Agent<br/>Rust, webrtc-rs"]
+    CORE --- DB[("History and settings")]
     CORE --- SRC[("Chosen files")]
   end
   subgraph R["Recipient computer"]
@@ -27,8 +27,9 @@ Solid thick line: file data. Dotted: everything else. No service in this picture
 
 | Component | Job | Technology |
 |---|---|---|
-| Desktop app | Choose files, invite, approve, send | Tauri 2, React, TypeScript |
-| Transfer engine | Connections, reading, hashing, state | Rust, webrtc-rs 0.21.3, BLAKE3, SQLite |
+| App window | Choose files, invite, approve, watch | Tauri 2, React, TypeScript |
+| Passage Agent | Owns transfers, history, tray and notifications; outlives the window | The same program, started with `--agent` |
+| Transfer engine | Connections, reading, hashing, sending; runs inside the agent | Rust, webrtc-rs 0.21.3, BLAKE3 |
 | Web app | Website, receiving, basic sending (D2) | React, Vite, TypeScript, hash-wasm |
 | Signaling server | Match two devices, pass sealed messages | WebSocket service (`ws` on Node); hosting not chosen yet |
 | STUN | Public address discovery | Cloudflare's public server, disclosed |
@@ -87,7 +88,7 @@ sequenceDiagram
 
 ## 4. Transfer protocol, version 1
 
-Built in the browser (Stage 10); the Rust side follows in Stage 11. Two reliable, ordered data channels, `control` and `data`.
+Built in the browser (Stage 10) and in Rust (Stage 11). Two reliable, ordered data channels, `control` and `data`.
 
 **Control** (JSON): the connecting messages of section 2, then `manifest` (pages of at most 60,000 characters: transfer ID, sender's typed name, file count, and per file the path segments, size and modification time), `accept`, `ack {at, epoch}`, `from {file, offset, epoch}`, `saved {file}`, `done {saved}`, `pause`, `resume`, `cancel`.
 
@@ -119,17 +120,18 @@ A connection counts as lost after 10 s without a ping reply. Recovery builds a n
 Reading a leftover `.crswap` file to avoid restarting is a research idea, not part of this design.
 
 **Stored on the recipient side** (IndexedDB): transfer ID, folder handle, recipient key, finished files and their fingerprints. Never file contents.
-**Stored on the sender side** (SQLite): manifest, source paths, block hashes (about 10 MB per 300 GB), invitation state, protected secrets.
+**Stored on the sender side, today** (`history.json`, `settings.json` in `%LOCALAPPDATA%\Passage`): the picked names, sizes, status and progress of at most 200 transfers. No link, code, secret or path. An unfinished transfer is marked "interrupted" when the agent next starts.
+**Needed for resume (Stage 12):** manifest, source paths, block hashes (about 10 MB per 300 GB), invitation state and protected secrets, probably in SQLite.
 
 ## 7. Connection types
 
-Each side decides from its own `getStats()` and never from what the other claims: a relay candidate means **relayed** (later); both addresses private, link-local or `.local` means **local network**; any other connected pair is **direct**; otherwise **unavailable**. Two public IPv6 addresses therefore show as direct, not local.
+Each side decides from its own `getStats()` and never from what the other claims: a relay candidate means **relayed** (later); both addresses private, link-local or `.local` means **local network**; any other connected pair is **direct**; otherwise **unavailable**. Two public IPv6 addresses therefore show as direct, not local. The Rust side reads the selected candidate pair instead of statistics.
 
 ## 8. Code layout
 
 ```
 apps/web/            website and browser transfer
-apps/desktop/        Tauri window and commands
+apps/desktop/        the Windows app: window (React) and agent (Rust)
 packages/ui/         design tokens, font, shared components and the sending screens
 crates/transfer-core/  Rust engine, behind one connection interface
 packages/protocol/   message types and validation (TypeScript)
@@ -138,11 +140,13 @@ test-vectors/        sealing, code, fingerprint and path cases both languages mu
 e2e/                 connection and transfer tests with real browsers
 ```
 
-All exist since Stage 9. The Windows window does not call the Rust connection code yet (Stage 11).
+All exist since Stage 9.
+
+**The Windows app (Stage 11).** One program, three modes: the window (no argument), `--agent` (no window; tray and notifications) and `--launch-agent`, which starts the agent and exits so that ending the window's process tree leaves the agent running. They talk over a named pipe limited to the signed-in session, remote clients refused, and each side checks that the other end is this same program. Messages are a 4-byte length and JSON, at most 8 MiB. The page names picked files by number; paths stay in Rust. With no window, nothing active and start at sign-in off, the agent ends after 30 s.
 
 ## 9. Dependencies
 
-Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `rusqlite`, `serde`, `tauri`. Web: React, Vite, TypeScript 6, hash-wasm. Exact versions are pinned in the package files and lock files (set in Stage 6); engine crates are added with the code that uses them. Added in Stage 9: see DECISIONS. Risks: section 12 of the threat model.
+Rust: `webrtc` (pinned), `tokio`, `ring`, `blake3`, `serde`, `tauri`; `rusqlite` when resume needs it. Web: React, Vite, TypeScript 6, hash-wasm. Exact versions are pinned in the package files and lock files (set in Stage 6); engine crates are added with the code that uses them. Added in Stages 9 and 11: see DECISIONS. Risks: section 12 of the threat model.
 
 ## 10. Still unproven
 

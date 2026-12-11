@@ -31,3 +31,17 @@ fn fingerprint_verification_is_never_disabled() {
     );
     assert!(files > 3, "the folders were found");
 }
+
+/// The desktop app's test-only settings (where data goes, what "Choose files" returns)
+/// are read in one place, which a release build skips.
+#[test]
+fn test_settings_are_read_in_one_guarded_place() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src-tauri/src");
+    let code: String = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect::<String>()
+        .replace("\r\n", "\n");
+    assert_eq!(code.matches("env::var(").count(), 1);
+    assert!(code.contains("if cfg!(debug_assertions) {\n        std::env::var(name).ok()"));
+}

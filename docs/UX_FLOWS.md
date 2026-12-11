@@ -86,5 +86,8 @@ All screens above exist in the product with sample data; `/preview` (development
 ## Built in Stage 10
 Review, folder, transfer, pause, finish and the problem screens now run on real files in the browser. Differences from the samples: a changed or unreadable file is skipped and listed ("Finished, with files missing"), with no offer to send a new version; a lost connection ends the transfer.
 
+## Built in Stage 11 (Windows app)
+Choose or drop, name and approval, link, code, progress with pause and cancel, and the result run on real files. The window has three places: New transfer, Transfers and Settings. Closing the window keeps sending; with that setting off, closing asks first. The tray offers Open Passage, Pause all, and Quit and stop transfers.
+
 ## Not covered by the prototype
 Dialog focus trapping and screen reader announcements (built and tested in Stage 8); the browser's own folder picker, permission and leave-page prompts; transfer history in the app; the "can run code" warning in `r-review`.

@@ -8,6 +8,8 @@ export type Item = {
   folder: boolean;
   size: number;
   contents: { path: string; size: number; file?: File }[];
+  /** System files and links inside a folder that will not be sent. */
+  leftOut?: number;
 };
 
 export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;

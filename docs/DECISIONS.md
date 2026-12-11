@@ -120,3 +120,21 @@ The user chose to offer both: per-file resume (A) and pieces (B), picked by the 
 - A name the browser refuses to create is skipped and listed. In a real folder Chrome 158 refused `.lnk`, `.url`, `desktop.ini` and a `~$` Office lock file name, and accepted `.exe` and `.local`.
 - A source file that changed before it was read is skipped and both sides are told. The sample screen offering to send the new version is not built.
 
+## 2026-12-11: Windows app (Stage 11)
+- One program in three modes (window, agent, launcher), as designed in step 9A. Tray and notifications belong to the agent.
+- History and settings are two JSON files, not SQLite: nothing yet needs more, and no secret or path is stored. Revisit with resume.
+- Because no secret or path is stored, a transfer cannot continue after the agent or computer restarts. It is listed as interrupted. Resume and the recipient key are Stage 12.
+- Drops are handled in Rust (`dragDropEnabled` is on again), so the page never sees a path.
+- Hidden system files inside a folder (such as `desktop.ini`, `Thumbs.db`) and links are not sent; the count is shown. A file picked by itself is always sent.
+- With no window, nothing active and start at sign-in off, the agent ends after 30 s.
+- Defaults: keep sending when the window closes: on. Start at sign-in and stay awake: off.
+- The website address is fixed when the app is built (`PASSAGE_SITE`, otherwise http://localhost:5173). Test-only settings are read only by debug builds.
+
+### New dependencies
+| Name | Why |
+|---|---|
+| `blake3`, `bytes` | Block hashes and frames in the engine |
+| Tauri `tray-icon` feature, `tauri-plugin-dialog`, `tauri-plugin-notification` | Tray, Windows file dialog, notifications |
+| `windows-sys` | Pipe permissions, process check, keep-awake, start-at-sign-in entry |
+| `serde`, `serde_json`, `tokio` (desktop) | The pipe messages and the agent |
+

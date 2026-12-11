@@ -1,14 +1,15 @@
 //! A test harness for `e2e/native.mjs`, not a product: it prints the private link.
 //!
-//!   cargo run --example send -- ws://localhost:4175/signal http://localhost:4175 [--no-ask]
+//!   cargo run --example send -- ws://localhost:4175/signal http://localhost:4175 [--no-ask] [paths]
 //!
-//! Events leave as JSON lines; `approve`, `reject`, `revoke` and `end` are read as lines.
+//! Events leave as JSON lines; `approve`, `reject`, `revoke`, `pause`, `resume`, `cancel`
+//! and `end` are read as lines.
 
 use std::time::Duration;
 
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use transfer_core::{Command, Event, Options, STUN, start};
+use transfer_core::{Command, Event, Options, Route, STUN, collect, start};
 
 #[tokio::main]
 async fn main() {
@@ -17,10 +18,25 @@ async fn main() {
         eprintln!("usage: send <signaling url> <site origin>");
         std::process::exit(2);
     };
+    let mut paths: Vec<_> = args.collect();
+    let ask_first = paths.first().is_none_or(|first| first != "--no-ask");
+    if !ask_first {
+        paths.remove(0);
+    }
+    let paths: Vec<_> = paths.into_iter().map(Into::into).collect();
+    let collected = match collect(&paths) {
+        Ok(collected) => collected,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    };
     let (commands, mut events) = start(Options {
         signal_url,
         site,
-        ask_first: args.next().as_deref() != Some("--no-ask"),
+        ask_first,
+        name: String::new(),
+        files: collected.files.into(),
         stun: vec![STUN.into()],
         expires_after: Duration::from_secs(24 * 60 * 60),
     });
@@ -38,6 +54,21 @@ async fn main() {
                     Some(Event::ConnectionLost) => json!({ "type": "lost" }),
                     Some(Event::Expired) => json!({ "type": "expired" }),
                     Some(Event::Unreachable) => json!({ "type": "unreachable" }),
+                    Some(Event::Route(route)) => {
+                        json!({ "type": "route", "local": route == Route::Local })
+                    }
+                    Some(Event::Accepted) => json!({ "type": "accepted" }),
+                    Some(Event::Declined) => json!({ "type": "declined" }),
+                    Some(Event::Progress { bytes, saved }) => {
+                        json!({ "type": "progress", "bytes": bytes, "saved": saved })
+                    }
+                    Some(Event::Paused(paused)) => json!({ "type": "paused", "paused": paused }),
+                    Some(Event::AllSent) => json!({ "type": "allSent" }),
+                    Some(Event::Resending) => json!({ "type": "resending" }),
+                    Some(Event::Unreadable { file }) => {
+                        json!({ "type": "unreadable", "file": file })
+                    }
+                    Some(Event::Saved { count }) => json!({ "type": "saved", "count": count }),
                     None => break,
                 };
                 println!("{line}");
@@ -47,6 +78,9 @@ async fn main() {
                     Some("approve") => Command::Approve,
                     Some("reject") => Command::Reject,
                     Some("revoke") => Command::Revoke,
+                    Some("pause") => Command::Pause(true),
+                    Some("resume") => Command::Pause(false),
+                    Some("cancel") => Command::Cancel,
                     Some("end") => Command::End,
                     Some(_) => continue,
                     None => {

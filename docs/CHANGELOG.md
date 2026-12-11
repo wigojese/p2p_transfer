@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-11
+- Stage 11: the Windows app sends files to a browser through a background agent that outlives its window; history, settings, tray and notifications.
 - Stage 10 approved, committed and pushed.
 - Stage 10: files and folders go from browser to browser, checked block by block and written straight to the chosen folder.
 - Step 9A: browser resume and Windows background experiments, Syncthing comparison, proposed agent design. No product code.

@@ -2,6 +2,7 @@
 //! protocol package is tested against the same file.
 
 use serde_json::Value;
+use transfer_core::fingerprint;
 use transfer_core::protocol::{
     Direction, Invitation, Sealer, commitment, fingerprint_of, from_base64, parse_control,
     parse_setup, short_code, to_base64,
@@ -93,4 +94,24 @@ fn bad_messages_are_ignored() {
         assert!(parse_control(bad.as_bytes()).is_none(), "{bad:.60}");
     }
     assert!(parse_control(br#"{"t":"ping"}"#).is_some());
+}
+
+#[test]
+fn file_fingerprints_match_the_browser() {
+    let v: Value =
+        serde_json::from_str(include_str!("../../../test-vectors/transfer-v1.json")).unwrap();
+    for case in v["files"].as_array().unwrap() {
+        let size = case["size"].as_u64().unwrap();
+        let seed = case["seed"].as_u64().unwrap();
+        let data: Vec<u8> = (0..size).map(|i| (i * 31 + seed) as u8).collect();
+        let blocks: Vec<[u8; 32]> = data
+            .chunks(1 << 20)
+            .map(|block| blake3::hash(block).into())
+            .collect();
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        for (block, expected) in blocks.iter().zip(case["blocks"].as_array().unwrap()) {
+            assert_eq!(&hex(block), expected.as_str().unwrap());
+        }
+        assert_eq!(hex(&fingerprint(size, &blocks)), case["fingerprint"]);
+    }
 }

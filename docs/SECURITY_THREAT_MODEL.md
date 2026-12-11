@@ -87,7 +87,8 @@ Matching BLAKE3 results between Rust and the browser: **Tested**.
 
 **Sender**
 - Reads only what was picked through a native dialog or drop, handled in Rust. The interface never passes a path to the engine.
-- Does not follow symbolic links or junctions inside folders.
+- Does not follow symbolic links or junctions inside folders (junction **tested**). Hidden system files inside a folder are left out and counted.
+- A file that changed or cannot be read is not sent (**tested**: changed and locked files).
 - The recipient refers to files by number in the manifest; offsets are range checked. No path ever comes from the recipient.
 
 **Recipient** (a hostile sender is assumed)
@@ -131,21 +132,21 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 
 | Risk | Mitigation | Status |
 |---|---|---|
-| Interface code reaches the filesystem | Narrow Tauri capabilities, no filesystem or shell plugin, commands take IDs not paths, arguments validated | Designed |
-| Secrets in logs | Secrets are a type that cannot be printed; logs hold no names, links or addresses | Designed |
+| Interface code reaches the filesystem | No plugin or core permission granted to the page, no filesystem or shell plugin, the page names picked files by number and a path from it is refused | Built; the refusal has no test of its own |
+| Secrets in logs | The agent writes no log; notifications hold no names or links; history holds no link, code, secret or path | History tested (Stage 11); the rest by reading the code |
 | Link kept by Windows clipboard history or cloud clipboard | Rust writes the clipboard with the exclusion flags | Open (confirm library support) |
-| Local database read by another user | DPAPI for secrets; user-profile location; "clear history" | Designed |
+| Local database read by another user | History is in the user profile, holds the picked names but no secrets, and can be cleared | Built. DPAPI: Designed, with resume |
 | Tampered installer or update | Code signing and signed updates (Stage 15; signing costs money) | Open |
 
-### Background agent (proposed, BACKGROUND_AGENT.md)
+### Background agent (BACKGROUND_AGENT.md)
 
 | Risk | Mitigation | Status |
 |---|---|---|
-| Another user or a remote computer controls the agent | Pipe permits only the signed-in session and refuses remote clients; no network port | Spike tested a user-only list; session limit designed, refusal untested |
-| Another program takes the pipe name first | Agent refuses to start on a taken name; window checks the owning process | First part tested in a spike; check designed |
+| Another user or a remote computer controls the agent | Pipe permits only the signed-in session and refuses remote clients; no network port | Built; refusal of another account or a remote client untested |
+| Another program takes the pipe name first | Agent refuses to start on a taken name; each side checks that the other is this same program | A second agent steps aside and a different program is let in nowhere (tested). A fake server was not tried |
 | A program running as the same user gives the agent commands | Windows does not separate them, and such a program can already read the files. Narrow commands, every invitation visible | Accepted |
-| Secrets now live as long as the agent | DPAPI at rest, deleted on completion, revocation or lapse | Designed |
-| Agent runs unnoticed | Tray icon while running, "quit and stop", start at login off by default | Designed |
+| Secrets now live as long as the agent | Today secrets exist only in memory | Built. DPAPI at rest: Designed, with resume |
+| Agent runs unnoticed | Tray icon while running, "quit and stop", start at login off by default, ends itself when idle | Quit and idle exit tested. Tray and start at login untested |
 
 ## 12. Dependency risks
 

@@ -1,0 +1,674 @@
+//! The Passage Agent: owns every transfer, the history and the settings, and lives
+//! apart from the window (BACKGROUND_AGENT.md). One task holds all the state.
+//! Resuming after the agent stops is Stage 12; until then such a transfer is kept in the
+//! history as interrupted. No secret, link or file path is written to disk.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
+use tokio::time::{Instant, interval};
+use transfer_core::protocol::{random, to_base64};
+use transfer_core::{Collected, Command, Event, Options, Route, STUN, collect, start};
+
+use crate::ipc::{self, Item, Reply, Request, Settings, Status, Transfer};
+use crate::win;
+
+const EXPIRES_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+/// With no window and nothing to do, the agent ends itself after this long.
+const IDLE_EXIT: Duration = Duration::from_secs(30);
+const SAVE_EVERY: Duration = Duration::from_secs(5);
+const HISTORY_LIMIT: usize = 200;
+
+pub struct Config {
+    pub data: PathBuf,
+    /// Origin of the website; the signaling server is at `/signal` on it.
+    pub site: String,
+    pub pipe: String,
+}
+
+/// Something worth telling the person about. Holds no file names or links.
+pub struct Notice {
+    pub body: &'static str,
+}
+
+pub enum Input {
+    /// From a window, with where to answer it.
+    Request(Request, Option<UnboundedSender<Reply>>),
+    Opened,
+    Closed,
+    /// `None` when that transfer's engine has ended.
+    Engine(String, Option<Event>),
+    Collected {
+        paths: Vec<PathBuf>,
+        found: io::Result<Collected>,
+        name: String,
+        ask_first: bool,
+        reply: Option<UnboundedSender<Reply>>,
+    },
+}
+
+struct Agent {
+    config: Config,
+    transfers: Vec<Transfer>,
+    engines: HashMap<String, UnboundedSender<Command>>,
+    settings: Settings,
+    paused_all: bool,
+    windows: usize,
+    inbox: UnboundedSender<Input>,
+    notices: UnboundedSender<Notice>,
+    state: watch::Sender<Vec<u8>>,
+    changed: bool,
+    unsaved: bool,
+    quit: bool,
+}
+
+/// Listens on the pipe and runs until told to quit, or until idle. Fails at once if
+/// another agent has the pipe.
+pub async fn run(
+    config: Config,
+    inbox: UnboundedSender<Input>,
+    mut inputs: UnboundedReceiver<Input>,
+    notices: UnboundedSender<Notice>,
+) -> io::Result<()> {
+    let sid = win::logon_sid()?;
+    let first = win::pipe_instance(&config.pipe, &sid, true)?;
+    let (state, watching) = watch::channel(Vec::new());
+    let mut agent = Agent {
+        transfers: load(&config.data.join("history.json")),
+        settings: fs::read(config.data.join("settings.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default(),
+        config,
+        engines: HashMap::new(),
+        paused_all: false,
+        windows: 0,
+        inbox: inbox.clone(),
+        notices,
+        state,
+        changed: true,
+        unsaved: true,
+        quit: false,
+    };
+    let listening = tokio::spawn(listen(
+        agent.config.pipe.clone(),
+        sid,
+        first,
+        inbox,
+        watching,
+    ));
+
+    let mut tick = interval(Duration::from_millis(200));
+    let mut busy_at = Instant::now();
+    let mut saved_at = Instant::now();
+    let mut awake = None;
+    while !agent.quit {
+        tokio::select! {
+            Some(input) = inputs.recv() => agent.handle(input),
+            _ = tick.tick() => {
+                if agent.changed {
+                    agent.publish();
+                }
+                if agent.unsaved && saved_at.elapsed() >= SAVE_EVERY {
+                    agent.save();
+                    saved_at = Instant::now();
+                }
+                let moving = agent.transfers.iter().any(|t| {
+                    matches!(t.status, Status::Sending | Status::Finishing) && !t.paused
+                });
+                if moving && agent.settings.prevent_sleep {
+                    awake = awake.take().or_else(win::StayAwake::new);
+                } else {
+                    awake = None;
+                }
+                let active = agent.transfers.iter().any(|t| t.status.active());
+                if active || agent.windows > 0 || agent.settings.start_at_login {
+                    busy_at = Instant::now();
+                } else if busy_at.elapsed() >= IDLE_EXIT {
+                    break;
+                }
+            }
+        }
+    }
+
+    // Quit and stop: the recipients are told, and what was not finished is recorded.
+    for engine in agent.engines.values() {
+        let _ = engine.send(Command::Cancel);
+    }
+    for transfer in &mut agent.transfers {
+        if transfer.status.active() {
+            transfer.status = Status::Interrupted;
+        }
+    }
+    agent.save();
+    agent.publish();
+    // Each engine's channel closes once its goodbye has left.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut running = agent.engines.len();
+    while running > 0 {
+        match tokio::time::timeout_at(deadline, inputs.recv()).await {
+            Ok(Some(Input::Engine(_, None))) => running -= 1,
+            Ok(Some(_)) => {}
+            _ => break,
+        }
+    }
+    listening.abort();
+    Ok(())
+}
+
+/// Accepts windows. Only this program, in this sign-in, is listened to.
+async fn listen(
+    pipe: String,
+    sid: String,
+    mut server: tokio::net::windows::named_pipe::NamedPipeServer,
+    inbox: UnboundedSender<Input>,
+    state: watch::Receiver<Vec<u8>>,
+) {
+    loop {
+        if server.connect().await.is_err() {
+            return;
+        }
+        let Ok(next) = win::pipe_instance(&pipe, &sid, false) else {
+            return;
+        };
+        let client = std::mem::replace(&mut server, next);
+        if !win::peer_is_this_program(&client, true) {
+            continue;
+        }
+        tokio::spawn(serve(client, inbox.clone(), state.clone()));
+    }
+}
+
+async fn serve(
+    pipe: tokio::net::windows::named_pipe::NamedPipeServer,
+    inbox: UnboundedSender<Input>,
+    mut state: watch::Receiver<Vec<u8>>,
+) {
+    let (mut from, mut to) = tokio::io::split(pipe);
+    let (replies, mut queued) = unbounded_channel();
+    if inbox.send(Input::Opened).is_err() {
+        return;
+    }
+    state.mark_changed();
+    let writing = tokio::spawn(async move {
+        loop {
+            let sent = tokio::select! {
+                reply = queued.recv() => match reply {
+                    Some(reply) => ipc::write(&mut to, &reply).await,
+                    None => break,
+                },
+                changed = state.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    let body = state.borrow_and_update().clone();
+                    // Empty until the agent has published once.
+                    if body.is_empty() {
+                        continue;
+                    }
+                    ipc::write_body(&mut to, &body).await
+                }
+            };
+            if sent.is_err() {
+                break;
+            }
+        }
+    });
+    while let Ok(request) = ipc::read::<Request>(&mut from).await {
+        if inbox
+            .send(Input::Request(request, Some(replies.clone())))
+            .is_err()
+        {
+            break;
+        }
+    }
+    writing.abort();
+    let _ = inbox.send(Input::Closed);
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// Anything that was still going when the agent last stopped is marked, not dropped.
+fn load(file: &Path) -> Vec<Transfer> {
+    let mut transfers: Vec<Transfer> = fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    for transfer in &mut transfers {
+        if transfer.status.active() {
+            transfer.status = Status::Interrupted;
+        }
+    }
+    transfers
+}
+
+/// Written beside and renamed over, so a crash leaves the old file whole.
+fn keep(file: &Path, value: &impl serde::Serialize) -> io::Result<()> {
+    let beside = file.with_extension("new");
+    fs::write(&beside, serde_json::to_vec(value)?)?;
+    fs::rename(beside, file)
+}
+
+fn items_of(found: &Collected, paths: &[PathBuf]) -> Vec<Item> {
+    // `collect` keeps the order of what was picked, so each root's files are together.
+    let mut items: Vec<Item> = Vec::new();
+    for root in paths {
+        let name = root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let folder = root.is_dir();
+        let mut item = Item {
+            name,
+            folder,
+            files: 0,
+            size: 0,
+        };
+        for file in found.files.iter().filter(|f| {
+            if folder {
+                f.path.starts_with(root)
+            } else {
+                &f.path == root
+            }
+        }) {
+            item.files += 1;
+            item.size += file.size;
+        }
+        items.push(item);
+    }
+    items
+}
+
+impl Agent {
+    fn publish(&mut self) {
+        self.changed = false;
+        let reply = Reply::State {
+            transfers: self.transfers.clone(),
+            settings: self.settings,
+            paused_all: self.paused_all,
+        };
+        if let Ok(body) = serde_json::to_vec(&reply) {
+            self.state.send_replace(body);
+        }
+    }
+
+    fn save(&mut self) {
+        self.unsaved = false;
+        let history: Vec<Transfer> = self
+            .transfers
+            .iter()
+            .map(|transfer| Transfer {
+                link: String::new(),
+                code: String::new(),
+                ..transfer.clone()
+            })
+            .collect();
+        // A full or locked disk must not stop a transfer; the next change tries again.
+        if fs::create_dir_all(&self.config.data).is_err()
+            || keep(&self.config.data.join("history.json"), &history).is_err()
+            || keep(&self.config.data.join("settings.json"), &self.settings).is_err()
+        {
+            self.unsaved = true;
+        }
+    }
+
+    fn command(&self, id: &str, command: Command) {
+        if let Some(engine) = self.engines.get(id) {
+            let _ = engine.send(command);
+        }
+    }
+
+    /// Changes one transfer's status; important ones are written at once.
+    fn set(&mut self, id: &str, status: Status) {
+        if let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) {
+            transfer.status = status;
+            if status != Status::Code {
+                transfer.code.clear();
+            }
+            if !status.active() {
+                transfer.link.clear();
+                transfer.paused = false;
+            }
+        }
+        self.changed = true;
+        self.save();
+    }
+
+    fn status(&self, id: &str) -> Option<Status> {
+        self.transfers.iter().find(|t| t.id == id).map(|t| t.status)
+    }
+
+    fn pause(&mut self, id: &str, value: bool) {
+        let allowed = matches!(
+            self.status(id),
+            Some(Status::Connected | Status::Sending | Status::Finishing)
+        );
+        if allowed {
+            self.command(id, Command::Pause(value));
+            if let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) {
+                transfer.paused = value;
+            }
+            self.changed = true;
+        }
+    }
+
+    fn handle(&mut self, input: Input) {
+        match input {
+            Input::Opened => self.windows += 1,
+            Input::Closed => self.windows = self.windows.saturating_sub(1),
+            Input::Request(request, reply) => self.request(request, reply),
+            Input::Collected {
+                paths,
+                found,
+                name,
+                ask_first,
+                reply,
+            } => self.create(paths, found, name, ask_first, reply),
+            Input::Engine(id, Some(event)) => self.event(&id, event),
+            Input::Engine(id, None) => {
+                self.engines.remove(&id);
+                if self.status(&id).is_some_and(Status::active) {
+                    self.set(&id, Status::Lost);
+                }
+            }
+        }
+    }
+
+    fn request(&mut self, request: Request, reply: Option<UnboundedSender<Reply>>) {
+        match request {
+            Request::Create {
+                paths,
+                name,
+                ask_first,
+            } => {
+                // Reading a large folder takes a while; everything else carries on.
+                let inbox = self.inbox.clone();
+                tokio::task::spawn_blocking(move || {
+                    let found = collect(&paths);
+                    let _ = inbox.send(Input::Collected {
+                        paths,
+                        found,
+                        name,
+                        ask_first,
+                        reply,
+                    });
+                });
+            }
+            Request::Approve { id } => {
+                if self.status(&id) == Some(Status::Code) {
+                    self.command(&id, Command::Approve);
+                    self.set(&id, Status::Connected);
+                }
+            }
+            Request::Reject { id } => {
+                if self.status(&id) == Some(Status::Code) {
+                    self.command(&id, Command::Reject);
+                    self.set(&id, Status::Mismatch);
+                }
+            }
+            Request::Revoke { id } => {
+                if matches!(self.status(&id), Some(Status::Waiting | Status::Code)) {
+                    // The engine stays, to tell later visitors why.
+                    self.command(&id, Command::Revoke);
+                    self.set(&id, Status::Revoked);
+                }
+            }
+            Request::Cancel { id } => {
+                if self.status(&id).is_some_and(Status::active) {
+                    self.command(&id, Command::Cancel);
+                    self.set(&id, Status::Cancelled);
+                }
+            }
+            Request::Pause { id, value } => self.pause(&id, value),
+            Request::PauseAll { value } => {
+                self.paused_all = value;
+                let ids: Vec<String> = self.transfers.iter().map(|t| t.id.clone()).collect();
+                for id in ids {
+                    self.pause(&id, value);
+                }
+                self.changed = true;
+            }
+            Request::Remove { id } => {
+                if !self.status(&id).is_some_and(Status::active) {
+                    self.command(&id, Command::End);
+                    self.transfers.retain(|t| t.id != id);
+                    self.changed = true;
+                    self.save();
+                }
+            }
+            Request::ClearHistory => {
+                for transfer in self.transfers.iter().filter(|t| !t.status.active()) {
+                    self.command(&transfer.id, Command::End);
+                }
+                self.transfers.retain(|t| t.status.active());
+                self.changed = true;
+                self.save();
+            }
+            Request::Settings { settings } => {
+                if settings.start_at_login != self.settings.start_at_login
+                    && win::start_at_login(settings.start_at_login).is_err()
+                {
+                    // Windows publish the settings as they still are.
+                    self.changed = true;
+                    if let Some(reply) = reply {
+                        let _ = reply.send(Reply::Failed {
+                            what: "Windows would not change the start-at-sign-in setting.".into(),
+                        });
+                    }
+                    return;
+                }
+                self.settings = settings;
+                self.changed = true;
+                self.save();
+            }
+            Request::Quit => self.quit = true,
+        }
+    }
+
+    fn create(
+        &mut self,
+        paths: Vec<PathBuf>,
+        found: io::Result<Collected>,
+        name: String,
+        ask_first: bool,
+        reply: Option<UnboundedSender<Reply>>,
+    ) {
+        let found = match found {
+            Ok(found) if !found.files.is_empty() => found,
+            other => {
+                let what = match other {
+                    Err(error) => format!("Those files couldn’t be read. {error}"),
+                    Ok(_) => "There is no file to send in that choice.".into(),
+                };
+                if let Some(reply) = reply {
+                    let _ = reply.send(Reply::Failed { what });
+                }
+                return;
+            }
+        };
+        let name: String = name.trim().chars().take(30).collect();
+        let items = items_of(&found, &paths);
+        let signal = format!("{}/signal", self.config.site.replacen("http", "ws", 1));
+        let (commands, mut events) = start(Options {
+            signal_url: signal,
+            site: self.config.site.clone(),
+            ask_first,
+            stun: vec![STUN.into()],
+            expires_after: EXPIRES_AFTER,
+            name: name.clone(),
+            files: found.files.clone().into(),
+        });
+        let id = to_base64(&random::<16>());
+        let inbox = self.inbox.clone();
+        let of = id.clone();
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                let _ = inbox.send(Input::Engine(of.clone(), Some(event)));
+            }
+            let _ = inbox.send(Input::Engine(of, None));
+        });
+        self.engines.insert(id.clone(), commands);
+        self.transfers.insert(
+            0,
+            Transfer {
+                id: id.clone(),
+                created: now(),
+                name,
+                ask_first,
+                items,
+                files: found.files.len(),
+                size: found.files.iter().map(|f| f.size).sum(),
+                status: Status::Waiting,
+                link: String::new(),
+                code: String::new(),
+                route: None,
+                bytes: 0,
+                saved: 0,
+                paused: false,
+                unreadable: 0,
+                system: found.system,
+                links: found.links,
+            },
+        );
+        while self.transfers.len() > HISTORY_LIMIT {
+            let Some(old) = self.transfers.iter().rposition(|t| !t.status.active()) else {
+                break;
+            };
+            self.transfers.remove(old);
+        }
+        if let Some(reply) = reply {
+            let _ = reply.send(Reply::Created { id });
+        }
+        self.changed = true;
+        self.save();
+    }
+
+    fn notice(&self, body: &'static str) {
+        let _ = self.notices.send(Notice { body });
+    }
+
+    fn event(&mut self, id: &str, event: Event) {
+        let Some(status) = self.status(id) else {
+            return;
+        };
+        // After revoking or cancelling, whatever the engine still reports is stale.
+        if !status.active() {
+            return;
+        }
+        let paused_all = self.paused_all;
+        let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) else {
+            return;
+        };
+        self.changed = true;
+        match event {
+            Event::LinkReady(link) => transfer.link = link,
+            Event::RecipientConnected { code: Some(code) } => {
+                transfer.code = code;
+                self.set(id, Status::Code);
+                self.notice("Someone opened your link. Compare the codes to approve.");
+            }
+            Event::RecipientConnected { code: None } => self.set(id, Status::Connected),
+            Event::RecipientLeft => {
+                if status == Status::Code || status == Status::Waiting {
+                    self.set(id, Status::Waiting);
+                } else {
+                    self.set(id, Status::Left);
+                    self.command(id, Command::End);
+                    self.notice("The other side disconnected before the transfer finished.");
+                }
+            }
+            Event::ConnectionLost => {
+                self.set(id, Status::Lost);
+                self.command(id, Command::End);
+                self.notice("A connection dropped and that transfer stopped.");
+            }
+            Event::Expired => self.set(id, Status::Expired),
+            Event::Unreachable => {
+                self.set(id, Status::Unreachable);
+                self.notice("The connection server can’t be reached.");
+            }
+            Event::Route(route) => {
+                transfer.route = Some(
+                    match route {
+                        Route::Local => "local",
+                        Route::Direct => "direct",
+                    }
+                    .into(),
+                );
+            }
+            Event::Accepted => {
+                let paused = paused_all || transfer.paused;
+                self.set(id, Status::Sending);
+                if paused {
+                    self.pause(id, true);
+                }
+            }
+            Event::Declined => {
+                self.set(id, Status::Declined);
+                self.notice("The other side declined the files.");
+            }
+            Event::Progress { bytes, saved } => {
+                transfer.bytes = bytes;
+                transfer.saved = saved;
+                self.unsaved = true;
+            }
+            Event::Paused(paused) => transfer.paused = paused,
+            Event::AllSent => self.set(id, Status::Finishing),
+            Event::Resending => self.set(id, Status::Sending),
+            Event::Unreadable { .. } => transfer.unreadable += 1,
+            Event::Saved { count } => {
+                transfer.saved = count;
+                transfer.bytes = transfer.size;
+                let all = count == transfer.files;
+                self.set(id, Status::Done);
+                self.notice(if all {
+                    "Your files are saved on their computer."
+                } else {
+                    "A transfer finished, with some files missing."
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unfinished_transfer_is_kept_as_interrupted() {
+        let file =
+            std::env::temp_dir().join(format!("passage-history-{}.json", std::process::id()));
+        let transfer = Transfer {
+            id: "a".into(),
+            created: 1,
+            name: String::new(),
+            ask_first: true,
+            items: Vec::new(),
+            files: 1,
+            size: 1,
+            status: Status::Sending,
+            link: String::new(),
+            code: String::new(),
+            route: None,
+            bytes: 0,
+            saved: 0,
+            paused: false,
+            unreadable: 0,
+            system: 0,
+            links: 0,
+        };
+        keep(&file, &vec![transfer]).unwrap();
+        assert_eq!(load(&file)[0].status, Status::Interrupted);
+        fs::remove_file(file).unwrap();
+    }
+}

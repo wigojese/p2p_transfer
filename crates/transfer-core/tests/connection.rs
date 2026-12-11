@@ -77,7 +77,10 @@ impl PeerConnectionEventHandler for Handler {
     }
 
     async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
-        let _ = self.channels.send(channel);
+        // The other channel carries file data only.
+        if channel.label().await.is_ok_and(|label| label == "control") {
+            let _ = self.channels.send(channel);
+        }
     }
 }
 
@@ -210,6 +213,8 @@ async fn handshake_refusals_and_altered_certificates() {
         ask_first: true,
         stun: Vec::new(),
         expires_after: Duration::from_secs(3600),
+        name: String::new(),
+        files: Vec::new().into(),
     });
     let (socket, _) = listener.accept().await.unwrap();
     let mut server = Server(accept_async(socket).await.unwrap());
@@ -288,6 +293,7 @@ async fn handshake_refusals_and_altered_certificates() {
 
     commands.send(Command::Approve).ok().unwrap();
     assert!(matches!(control(&channel).await, Control::Approved));
+    assert!(matches!(event(&mut events).await, Event::Route(_)));
 
     // One recipient only.
     let rn = to_base64(&random::<16>());
@@ -321,6 +327,8 @@ async fn expiry_and_an_unreachable_server() {
         ask_first: true,
         stun: Vec::new(),
         expires_after,
+        name: String::new(),
+        files: Vec::new().into(),
     };
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

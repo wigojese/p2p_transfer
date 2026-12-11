@@ -123,7 +123,7 @@ describe('send screens', () => {
     expect(heading()).toBe('Sending');
     press('You close the app');
     press('Quit');
-    expect(heading()).toBe('Passage is closed');
+    expect(heading()).toBe('Passage was closed');
     expect(screen.queryByRole('button', { name: 'Make a new link' })).toBeNull();
   });
 });

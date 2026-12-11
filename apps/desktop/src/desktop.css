@@ -1,8 +1,73 @@
-.desktop-top,
-.desktop-bottom {
+.desktop-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   padding: var(--space-3) clamp(12px, 3vw, 40px);
 }
-.desktop-bottom {
-  color: var(--muted);
-  font-size: 14px;
+.desktop-top nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.desktop-top nav button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--capsule);
+  background: transparent;
+  font-weight: 600;
+}
+.desktop-top nav button[aria-current] {
+  background: var(--soft);
+}
+
+.desktop-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(820px, 100% - 2 * clamp(12px, 3vw, 40px));
+  margin: var(--space-2) auto var(--space-12);
+  padding: clamp(20px, 4vw, 48px);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+}
+.desktop-panel .flow-check > span {
+  display: flex;
+  flex-direction: column;
+}
+.desktop-rows {
+  list-style: none;
+}
+.desktop-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.desktop-rows li > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.desktop-problem,
+.desktop-wait {
+  width: min(820px, 100% - 2 * clamp(12px, 3vw, 40px));
+  margin: var(--space-2) auto;
+  padding: var(--space-4) var(--space-6);
+}
+.desktop-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: 2px solid var(--ink);
+  border-radius: var(--space-6);
+  background: var(--panel);
 }

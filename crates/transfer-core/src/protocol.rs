@@ -267,6 +267,15 @@ pub enum Control {
     Approved,
     Ping,
     Bye { reason: Reason },
+    // The list of files is the one long message; only the sender writes it (files.rs).
+    Accept,
+    Ack { at: u64, epoch: u64 },
+    From { file: u64, offset: u64, epoch: u64 },
+    Saved { file: u64 },
+    Done { saved: u64 },
+    Pause,
+    Resume,
+    Cancel,
 }
 
 const SDP_LIMIT: usize = 8000;
@@ -301,7 +310,7 @@ pub fn parse_control(data: &[u8]) -> Option<Control> {
         Control::Commit { hash } => value(hash),
         Control::Random { r } => value(r),
         Control::Reveal { s } => value(s),
-        Control::Approved | Control::Ping | Control::Bye { .. } => true,
+        _ => true,
     };
     ok.then_some(message)
 }

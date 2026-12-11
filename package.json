@@ -24,6 +24,7 @@
     "test:connect": "npm run build -w @passage/web && node e2e/connect.mjs",
     "test:transfer": "npm run build -w @passage/web && node e2e/transfer.mjs",
     "test:native": "npm run build -w @passage/web && cargo build -p transfer-core --example send && node e2e/native.mjs",
+    "test:desktop": "npm run build -w @passage/web && npm run build:desktop && node e2e/desktop.mjs",
     "signal": "npm start -w @passage/signaling",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"

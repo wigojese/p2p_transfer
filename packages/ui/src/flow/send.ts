@@ -19,6 +19,8 @@ export type StartSender = (
   askFirst: boolean,
   emit: (event: SendEvent) => void,
   offer: Offer,
+  /** What was picked, for a sender that reads the files outside the page. */
+  items: Item[],
 ) => SenderLink;
 
 export type SendState = {
@@ -62,6 +64,8 @@ export type SendEvent =
   | { type: 'progress'; bytes: number; saved: number }
   | { type: 'unreadable'; file: number }
   | { type: 'saved'; count?: number }
+  /** Where a transfer that runs outside the page now stands. */
+  | { type: 'sync'; change: Partial<SendState> }
   | {
       type:
         // the person
@@ -120,6 +124,12 @@ export function sendReducer(state: SendState, event: SendEvent): SendState {
 
   const fresh = { ...START, live: state.live };
   if (event.type === 'restart') return fresh;
+  if (event.type === 'sync') {
+    const moved =
+      (event.change.step ?? step) !== step ||
+      (event.change.ended !== undefined && event.change.ended !== ended);
+    return { ...state, ...event.change, confirm: moved ? null : state.confirm };
+  }
   if (event.type === 'newLink') {
     return ended && ended !== 'quit' ? { ...fresh, step: 'who', items: state.items } : state;
   }

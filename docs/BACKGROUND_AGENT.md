@@ -271,9 +271,9 @@ Sources: docs.syncthing.net (BEP, REST, syncing, FAQ, relaying), the Syncthing L
 
 | Event | Sender | Recipient | Status |
 |---|---|---|---|
-| App window closed or crashes | Agent continues | Nothing to do | Process survival tested with a stand-in; no transfer yet |
+| App window closed or crashes | Agent continues | Nothing to do | Tested with a real transfer (Stage 11): window closed and window killed, files identical |
 | Network drops, page open | Reconnects | Nothing to do | Tested only by killing the sender (Stage 3); real network loss untested |
 | Recipient closes the tab or browser | Keeps the invitation | Opens the link again, may click to allow the folder, the unfinished file or piece restarts | Data loss tested; reconnecting designed |
 | Sender computer restarts | Resumes if start at login is on, otherwise when the app is opened | Page open: nothing to do | Designed |
 | Sender computer sleeps | Idle sleep prevented with permission; lid or power button still sleeps | Waits | Designed |
-| Pause all, or quit and stop | Stops | Waits | Designed |
+| Pause all, or quit and stop | Stops | Waits when paused; told the transfer ended when quit | Tested (Stage 11), from the window; the tray menu is untested |

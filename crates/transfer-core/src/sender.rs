@@ -1,26 +1,29 @@
 //! The native sender's side of one invitation, matching `apps/web/src/net/sender.ts`:
-//! register, answer whoever knows the secret, compare codes, approve one recipient.
-//! One task owns all the state; everything else only sends it messages.
-//! Nothing is logged, and no file name, size or content is sent.
+//! register, answer whoever knows the secret, compare codes, approve one recipient,
+//! then send the files. One task owns all the state; everything else only sends it
+//! messages. Nothing is logged, and nothing about the files leaves before approval.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::BytesMut;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, channel, unbounded_channel};
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, interval, sleep, timeout};
 use tokio_tungstenite::connect_async_with_config;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-use webrtc::data_channel::{DataChannel, DataChannelEvent};
+use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelState};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
     RTCIceCandidateInit, RTCIceServer, RTCPeerConnectionIceEvent, RTCSessionDescription,
 };
 
+use crate::files::{BLOCK, Report, Source, ToPump, manifest_pages, pump};
 use crate::protocol::{
     Candidate, Control, Direction, Invitation, Reason, Sealer, Setup, commitment, fingerprint_of,
     from_base64, parse_control, parse_setup, random, short_code, to_base64,
@@ -35,6 +38,10 @@ const PING_EVERY: Duration = Duration::from_secs(3);
 const LOST_AFTER: Duration = Duration::from_secs(10);
 const MAX_HANDSHAKES: usize = 3;
 const RETRIES: u32 = 5;
+/// The most file data waiting to leave.
+const MAX_QUEUED: usize = 8 * BLOCK as usize;
+/// How long a goodbye may take, behind whatever the connection is already carrying.
+const GOODBYE_WITHIN: Duration = Duration::from_secs(15);
 
 pub struct Options {
     /// The signaling server, for example `wss://example.invalid/signal`.
@@ -46,6 +53,10 @@ pub struct Options {
     /// Address helpers. Normally just [`STUN`].
     pub stun: Vec<String>,
     pub expires_after: Duration,
+    /// The name the sender typed, shown to the recipient as typed and not verified.
+    pub name: String,
+    /// What is offered. Nothing about it is sent before approval.
+    pub files: Arc<[Source]>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,12 +70,43 @@ pub enum Event {
     ConnectionLost,
     Expired,
     Unreachable,
+    /// How the two are connected, from this side's own addresses.
+    Route(Route),
+    Accepted,
+    Declined,
+    /// What the recipient says it has checked and written.
+    Progress {
+        bytes: u64,
+        saved: usize,
+    },
+    /// The recipient paused or resumed.
+    Paused(bool),
+    AllSent,
+    /// The recipient asked for something again.
+    Resending,
+    /// A file that is gone, locked or changed since it was picked.
+    Unreadable {
+        file: usize,
+    },
+    /// The recipient has finished; the invitation is over.
+    Saved {
+        count: usize,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    Local,
+    Direct,
 }
 
 pub enum Command {
     Approve,
     Reject,
     Revoke,
+    Pause(bool),
+    /// Stop for good, telling the recipient.
+    Cancel,
     End,
 }
 
@@ -92,6 +134,7 @@ enum Input {
     Candidate(Key, Candidate),
     Channel(Key, DataChannelEvent),
     OpenTimeout(Key),
+    Transfer(Key, Report),
 }
 
 struct Handler {
@@ -122,11 +165,28 @@ struct Peer {
     sn: String,
     pc: Arc<dyn PeerConnection>,
     channel: Arc<dyn DataChannel>,
+    /// File data only, so that pause and cancel do not wait behind it.
+    data: Arc<dyn DataChannel>,
     open: bool,
     answered: bool,
     heard: Instant,
     /// The random value behind the commitment, until it has been revealed.
     secret: Option<[u8; 32]>,
+    transfer: Option<Transfer>,
+}
+
+/// A running transfer: the task that reads the files and the one that sends them on.
+struct Transfer {
+    inbox: UnboundedSender<ToPump>,
+    tasks: [JoinHandle<()>; 2],
+}
+
+impl Drop for Transfer {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
 }
 
 struct Sender {
@@ -146,6 +206,8 @@ struct Sender {
     registered: bool,
     retries: u32,
     over: bool,
+    /// Connections saying goodbye.
+    closing: JoinSet<()>,
 }
 
 async fn run(
@@ -180,6 +242,7 @@ async fn run(
         registered: false,
         retries: 0,
         over: false,
+        closing: JoinSet::new(),
     };
     sender.listen();
 
@@ -189,6 +252,11 @@ async fn run(
                 Some(Command::Approve) => sender.approve().await,
                 Some(Command::Reject) => sender.reject().await,
                 Some(Command::Revoke) => sender.stop(Reason::Revoked).await,
+                Some(Command::Pause(value)) => sender.pause(value).await,
+                Some(Command::Cancel) => {
+                    sender.cancel().await;
+                    break;
+                }
                 Some(Command::End) | None => break,
             },
             Some(input) = inputs.recv() => sender.handle(input).await,
@@ -204,8 +272,8 @@ async fn run(
     }
 
     sender.stop(Reason::Ended).await;
-    // Time for the goodbyes to leave before the runtime may be shut down.
-    sleep(Duration::from_millis(600)).await;
+    // The goodbyes leave before the runtime may be shut down.
+    while sender.closing.join_next().await.is_some() {}
 }
 
 impl Sender {
@@ -277,16 +345,24 @@ impl Sender {
         if let Some(reason) = reason {
             self.say(id, &Control::Bye { reason }).await;
         }
-        let Some(peer) = self.peers.remove(&id) else {
+        let Some(mut peer) = self.peers.remove(&id) else {
             return;
         };
         if self.holder == Some(id) {
             self.holder = None;
         }
-        tokio::spawn(async move {
+        self.closing.spawn(async move {
+            // Queued file data is not wanted any more, and goes with its channel.
+            drop(peer.transfer.take());
+            let _ = peer.data.close().await;
             // Unlike a browser, webrtc-rs drops what is still queued when a channel
-            // closes, so the goodbye gets time to leave first.
-            sleep(Duration::from_millis(500)).await;
+            // closes, so wait until the goodbye has been received.
+            let _ = timeout(GOODBYE_WITHIN, async {
+                while peer.channel.outstanding_bytes().await.is_ok_and(|n| n > 0) {
+                    sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await;
             let _ = peer.channel.close().await;
             let _ = peer.pc.close().await;
         });
@@ -307,6 +383,138 @@ impl Sender {
         };
         self.approved = true;
         self.say(id, &Control::Approved).await;
+        let list = to_base64(&random::<16>());
+        let Some(channel) = self.peers.get(&id).map(|peer| peer.channel.clone()) else {
+            return;
+        };
+        // A recipient rejects an empty list; there is simply nothing to offer then.
+        if !self.options.files.is_empty() {
+            for page in manifest_pages(&list, &self.options.name, &self.options.files) {
+                let _ = channel.send_text(&page).await;
+            }
+        }
+        let pc = self.peers[&id].pc.clone();
+        if let Some(route) = route_of(&pc).await {
+            self.emit(Event::Route(route));
+        }
+    }
+
+    /// Reads the files in one task and sends the frames on in another, which waits
+    /// whenever enough is already queued.
+    fn transfer(&mut self, id: u64) {
+        let inbox = self.inbox.clone();
+        let files = self.options.files.clone();
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return;
+        };
+        let key = Key {
+            id,
+            session: peer.session,
+        };
+        let (to_pump, messages) = unbounded_channel();
+        let (frames, mut queued) = channel::<BytesMut>(4);
+        let data = peer.data.clone();
+        let reading = tokio::spawn(pump(files, messages, frames, move |report| {
+            let _ = inbox.send(Input::Transfer(key, report));
+        }));
+        let sending = tokio::spawn(async move {
+            while !matches!(data.ready_state().await, Ok(RTCDataChannelState::Open)) {
+                sleep(Duration::from_millis(20)).await;
+            }
+            while let Some(frame) = queued.recv().await {
+                // A closed channel is reported by the control channel's closing.
+                if data.send(frame).await.is_err() {
+                    break;
+                }
+            }
+        });
+        peer.transfer = Some(Transfer {
+            inbox: to_pump,
+            tasks: [reading, sending],
+        });
+    }
+
+    fn to_pump(&self, message: ToPump) {
+        let holder = self.holder.and_then(|id| self.peers.get(&id));
+        if let Some(transfer) = holder.and_then(|peer| peer.transfer.as_ref()) {
+            let _ = transfer.inbox.send(message);
+        }
+    }
+
+    async fn pause(&mut self, value: bool) {
+        let Some(id) = self.holder.filter(|_| self.approved) else {
+            return;
+        };
+        self.to_pump(ToPump::Pause(value));
+        let message = if value {
+            Control::Pause
+        } else {
+            Control::Resume
+        };
+        self.say(id, &message).await;
+    }
+
+    async fn cancel(&mut self) {
+        if let Some(id) = self.holder {
+            self.say(id, &Control::Cancel).await;
+        }
+    }
+
+    /// What the recipient says once approved.
+    async fn after_approval(&mut self, id: u64, message: Control) {
+        match message {
+            Control::Accept => {
+                if self.peers.get(&id).is_some_and(|p| p.transfer.is_none()) {
+                    self.emit(Event::Accepted);
+                    self.transfer(id);
+                }
+            }
+            Control::Cancel => {
+                let started = self.peers.get(&id).is_some_and(|p| p.transfer.is_some());
+                self.emit(if started {
+                    Event::RecipientLeft
+                } else {
+                    Event::Declined
+                });
+                self.over = true;
+            }
+            Control::Pause | Control::Resume => {
+                let paused = matches!(message, Control::Pause);
+                self.to_pump(ToPump::Pause(paused));
+                self.emit(Event::Paused(paused));
+            }
+            Control::Ack { at, epoch } => self.to_pump(ToPump::Ack { at, epoch }),
+            Control::Saved { file } => self.to_pump(ToPump::Saved {
+                file: file as usize,
+            }),
+            Control::From {
+                file,
+                offset,
+                epoch,
+            } => self.to_pump(ToPump::From {
+                file: file as usize,
+                offset,
+                epoch,
+            }),
+            Control::Done { saved } => self.to_pump(ToPump::Done {
+                saved: saved as usize,
+            }),
+            _ => {}
+        }
+    }
+
+    fn report(&mut self, report: Report) {
+        let event = match report {
+            Report::Progress { bytes, saved } => Event::Progress { bytes, saved },
+            Report::AllSent => Event::AllSent,
+            Report::Resending => Event::Resending,
+            Report::Unreadable { file } => Event::Unreadable { file },
+            Report::Done { saved } => {
+                self.over = true;
+                Event::Saved { count: saved }
+            }
+        };
+        self.emit(event);
     }
 
     /// The one refused is told so; anyone later finds the link withdrawn.
@@ -379,6 +587,7 @@ impl Sender {
                 DataChannelEvent::OnClose => self.lost(key.id).await,
                 _ => {}
             },
+            Input::Transfer(key, report) if self.current(key) => self.report(report),
             Input::OpenTimeout(key) if self.current(key) && !self.peers[&key.id].open => {
                 self.drop_peer(key.id, None).await;
             }
@@ -492,6 +701,7 @@ impl Sender {
         };
         let pc: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()
+                .with_data_channel_send_buffer_limit(MAX_QUEUED)
                 .with_configuration(configuration)
                 .with_handler(Arc::new(handler))
                 .with_udp_addrs(vec![format!("{}:0", local_ip())])
@@ -508,6 +718,16 @@ impl Sender {
                 }
             }
         });
+        let data = pc.create_data_channel("data", None).await?;
+        // The recipient sends nothing on it; its events only need to be taken.
+        let events = data.clone();
+        tokio::spawn(async move {
+            while let Some(event) = events.poll().await {
+                if matches!(event, DataChannelEvent::OnClose) {
+                    break;
+                }
+            }
+        });
         let offer = pc.create_offer(None).await?;
         let sdp = offer.sdp.clone();
         pc.set_local_description(offer).await?;
@@ -519,10 +739,12 @@ impl Sender {
                 sn: sn.clone(),
                 pc,
                 channel,
+                data,
                 open: false,
                 answered: false,
                 heard: Instant::now(),
                 secret: None,
+                transfer: None,
             },
         );
         let inbox = self.inbox.clone();
@@ -596,8 +818,35 @@ impl Sender {
                     self.emit(Event::RecipientConnected { code: Some(code) });
                 }
             }
+            message if self.approved && self.holder == Some(id) => {
+                self.after_approval(id, message).await;
+            }
             _ => {}
         }
+    }
+}
+
+/// From the pair this side's connection selected, never from what the other side claims.
+async fn route_of(pc: &Arc<dyn PeerConnection>) -> Option<Route> {
+    let ice = pc.sctp().await?.transport().ice_transport();
+    let pair = ice.get_selected_candidate_pair().await.ok()??;
+    Some(
+        if is_near(&pair.local().address) && is_near(&pair.remote().address) {
+            Route::Local
+        } else {
+            Route::Direct
+        },
+    )
+}
+
+/// Private, link-local, loopback or an mDNS name. Anything else counts as direct.
+fn is_near(address: &str) -> bool {
+    match address.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+        Ok(IpAddr::V6(v6)) => {
+            v6.is_loopback() || v6.is_unicast_link_local() || v6.is_unique_local()
+        }
+        Err(_) => address.ends_with(".local"),
     }
 }
 
