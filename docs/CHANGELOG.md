@@ -1,8 +1,9 @@
 # Changelog
 
 ## 2026-12-12
+- Stage 14: security and quality review. New: `docs/SECURITY_REVIEW.md`, `docs/SECURITY_LIMITATIONS.md`, `e2e/review.mjs` (three engines, accessibility of 39 screens), `e2e/perf.mjs` (speed and memory), `tests/hostile.rs` (35 hostile names created for real). Fixed: nearby list limited to 20, names from the network lose direction-changing characters. Open: speed (13 to 19 MiB/s, about 94 small files a second), Firefox and Safari not tested.
 - Stage 13: the Windows app receives (from a link or a device nearby), sends on one network with no server, and finds nearby devices with mDNS. Browser to Windows app also works. Stage 12 committed locally (e725013), not pushed.
-- Stage 12 approved by the user (not yet committed): recipient key and proof, reconnect, a page that keeps its place after reload or closed tab, the Windows sender carrying on after being killed (protected state file), test-only fault switches, failure-mode tests, size ladder to 10 GiB. Fixed the signaling server closing a sender's socket after 10 s, and Pause/Cancel falling below the fold.
+- Stage 12 approved by the user (committed e725013, pushed): recipient key and proof, reconnect, a page that keeps its place after reload or closed tab, the Windows sender carrying on after being killed (protected state file), test-only fault switches, failure-mode tests, size ladder to 10 GiB. Fixed the signaling server closing a sender's socket after 10 s, and Pause/Cancel falling below the fold.
 
 ## 2026-12-11
 - Stage 11 approved, committed and pushed (fb7fc38). Start at sign-in tested in the debug build: entry written, agent started from it stayed up, entry removed. Stage 12 started.

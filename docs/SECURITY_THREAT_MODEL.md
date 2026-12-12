@@ -183,3 +183,5 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | A sender types someone else's name | Shown as a name they typed, not verified; the code comparison identifies the person | Designed |
 | Malformed protocol messages | Strict parsing with size limits; fuzz tests (Stage 14) | Built; fuzzing Designed |
 | Disk fills, drive removed | Stop cleanly, keep state, explain | Stop and explain: built, tested only with a simulated disk. Keeping state: Designed |
+
+Stage 14 review: [SECURITY_REVIEW.md](SECURITY_REVIEW.md) (findings and checks) and [SECURITY_LIMITATIONS.md](SECURITY_LIMITATIONS.md) (what is not protected or not verified).

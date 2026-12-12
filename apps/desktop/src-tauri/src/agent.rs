@@ -32,6 +32,8 @@ const EXPIRES_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 const IDLE_EXIT: Duration = Duration::from_secs(30);
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const HISTORY_LIMIT: usize = 200;
+/// Devices shown as sending nearby. Anyone on the network can announce, so the list has a limit.
+const NEARBY_LIMIT: usize = 20;
 
 pub struct Config {
     pub data: PathBuf,
@@ -320,6 +322,17 @@ impl StateFile {
     }
 }
 
+/// Adds or refreshes one announcement. False when nothing changed because the list is full.
+fn remember(list: &mut Vec<Nearby>, found: Nearby) -> bool {
+    let known = list.len();
+    list.retain(|old| old.id != found.id);
+    if list.len() == known && known >= NEARBY_LIMIT {
+        return false;
+    }
+    list.push(found);
+    true
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -509,9 +522,7 @@ impl Agent {
                 }
             }
             Input::Seen(Seen::Found(found)) if self.browser.is_some() => {
-                self.near.retain(|old| old.id != found.id);
-                self.near.push(found);
-                self.changed = true;
+                self.changed |= remember(&mut self.near, found);
             }
             Input::Seen(Seen::Gone(id)) => {
                 self.near.retain(|old| old.id != id);
@@ -1298,6 +1309,26 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flood_of_announcements_cannot_grow_the_nearby_list() {
+        let seen = |n: usize| Nearby {
+            id: format!("device-{n}"),
+            name: String::new(),
+            address: "192.168.1.5".parse().unwrap(),
+            port: 1,
+            link: String::new(),
+        };
+        let mut list = Vec::new();
+        for n in 0..1000 {
+            remember(&mut list, seen(n));
+        }
+        assert_eq!(list.len(), NEARBY_LIMIT);
+        // One that is already listed is still refreshed, not duplicated.
+        assert!(remember(&mut list, seen(3)));
+        assert_eq!(list.len(), NEARBY_LIMIT);
+        assert!(!remember(&mut list, seen(5000)));
+    }
 
     #[test]
     fn an_unfinished_transfer_is_kept_as_interrupted() {

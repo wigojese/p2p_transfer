@@ -19,13 +19,16 @@ Updated 2026-12-12. Check the code and files before trusting this.
 | 9A Background agent research | Approved |
 | 10 Browser transfer engine | Approved |
 | 11 Windows app | Approved |
-| 12 Large files and resume | Approved 2026-12-12, committed e725013, not pushed |
-| 13 Additional transfer modes | Built, awaiting approval (desktop to desktop, LAN-only, nearby discovery) |
+| 12 Large files and resume | Approved, committed e725013, pushed |
+| 13 Additional transfer modes | Approved 2026-12-12, committed f6f62a2, pushed |
+| 14 Security hardening and QA | Built, awaiting approval (nothing committed) |
 | All others | Not started |
 
 **Implementation:** the website transfers files and folders between two browsers (installed Chrome and Edge, one computer): 4 GiB tested into the browser's private storage, 1 GiB into a real folder. The Windows app sends to a browser, keeps going with its window closed, and lists past transfers (debug build, one computer, native 1 GiB). A dropped connection, a quit or a restart ends the transfer. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** the user reviews the Stage 13 report; then commit (and push, if wanted) and Stage 14 only after explicit approval.
+**Next action:** the user reviews the Stage 14 report ([SECURITY_REVIEW.md](SECURITY_REVIEW.md), [SECURITY_LIMITATIONS.md](SECURITY_LIMITATIONS.md)); then commit (and push, if wanted); Stage 15 only after explicit approval.
+
+**Stage 14 result (2026-12-12):** review done, two issues fixed and tested (nearby list limit, direction characters in names), 0 known vulnerabilities in 820 dependency versions (one unmaintained notice for a crate that is not built), 35 hostile file names stay inside the folder, accessibility checks of 39 screens pass, Chrome and WebKit(Playwright, no WebRTC) load the site with the policy enforced. Open: speed (13 to 19 MiB/s large files, about 94 small files a second, cause unknown), Firefox and Safari not tested, no screen-reader pass, nothing across two computers, no outside crypto review.
 
 **Stage 12 plan (decided 2026-12-11; scope: desktop sender to browser receiver, the browser sender gets no reconnect):**
 1. Recipient key and proof. Control messages `key {k}` (recipient to sender after `approved`), `challenge {n}` (sender, on every new connection once it holds a key), `proof {r, mac}`, `verified {mac}`, then `resume {id, file, offset, epoch}`. MAC = HMAC-SHA256(key, label, both DTLS fingerprints, n, r), one label per direction. Shared vectors in `test-vectors/`.

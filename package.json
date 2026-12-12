@@ -25,6 +25,8 @@
     "test:transfer": "npm run build -w @passage/web && node e2e/transfer.mjs",
     "test:native": "npm run build -w @passage/web && cargo build -p transfer-core --example send && node e2e/native.mjs",
     "test:receive": "npm run build -w @passage/web && cargo build -p transfer-core --examples && node e2e/receive.mjs",
+    "test:review": "npm run build -w @passage/web && node e2e/review.mjs",
+    "test:perf": "cargo build --release -p transfer-core --examples && node e2e/perf.mjs",
     "test:desktop": "npm run build -w @passage/web && npm run build:desktop && cargo build -p transfer-core --examples && node e2e/desktop.mjs",
     "signal": "npm start -w @passage/signaling",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",

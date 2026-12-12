@@ -353,7 +353,15 @@ pub struct Advertisement {
 }
 
 fn label(text: &str) -> String {
-    let clean: String = text.chars().filter(|c| !c.is_control()).take(40).collect();
+    // Control characters, and the ones that change the direction of text or hide it.
+    let clean: String = text
+        .chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+        })
+        .take(40)
+        .collect();
     let clean = clean.trim();
     if clean.is_empty() {
         "A device on this network".into()
@@ -451,4 +459,16 @@ fn nearby(info: &mdns_sd::ResolvedService) -> Option<Nearby> {
         port: info.get_port(),
         link: format!("#1.{room}.{secret}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+
+    #[test]
+    fn a_name_from_the_network_cannot_hide_or_reverse_text() {
+        assert_eq!(label("Kitchen\u{202e}gpj.exe\u{0}\n"), "Kitchengpj.exe");
+        assert_eq!(label("\u{200b}\u{feff}"), "A device on this network");
+        assert_eq!(label(&"x".repeat(100)).chars().count(), 40);
+    }
 }
