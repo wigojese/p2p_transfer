@@ -15,7 +15,7 @@ use transfer_core::protocol::{
     Candidate, Control, Direction, Reason, Sealer, Setup, commitment, fingerprint_of, from_base64,
     parse_control, parse_setup, random, short_code, to_base64,
 };
-use transfer_core::{Command, Event, Options, start};
+use transfer_core::{Command, Event, Fault, Options, start};
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
@@ -215,6 +215,8 @@ async fn handshake_refusals_and_altered_certificates() {
         expires_after: Duration::from_secs(3600),
         name: String::new(),
         files: Vec::new().into(),
+        fault: Fault::default(),
+        restore: None,
     });
     let (socket, _) = listener.accept().await.unwrap();
     let mut server = Server(accept_async(socket).await.unwrap());
@@ -329,6 +331,8 @@ async fn expiry_and_an_unreachable_server() {
         expires_after,
         name: String::new(),
         files: Vec::new().into(),
+        fault: Fault::default(),
+        restore: None,
     };
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

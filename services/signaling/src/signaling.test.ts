@@ -157,6 +157,18 @@ describe('limits', () => {
     ).closed;
   });
 
+  it('keeps a registered sender that says nothing more, past the time for a first message', async () => {
+    await start({ timeouts: { hello: 150, recipient: 60_000, sender: 60_000, heartbeat: 1000 } });
+    const invitation = await createInvitation();
+    const sender = await client();
+    sender.send({ type: 'register', owner: invitation.owner });
+    expect(await sender.next()).toMatchObject({ type: 'registered' });
+    let closed = false;
+    void sender.closed.then(() => (closed = true));
+    await new Promise((wait) => setTimeout(wait, 500));
+    expect(closed).toBe(false);
+  });
+
   it('forgets addresses after a minute', () => {
     let time = 0;
     const rates = createRates({ perMinute: 1, open: 5, failedJoins: 5 }, () => time);

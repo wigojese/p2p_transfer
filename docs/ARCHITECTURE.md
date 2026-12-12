@@ -90,7 +90,7 @@ sequenceDiagram
 
 Built in the browser (Stage 10) and in Rust (Stage 11). Two reliable, ordered data channels, `control` and `data`.
 
-**Control** (JSON): the connecting messages of section 2, then `manifest` (pages of at most 60,000 characters: transfer ID, sender's typed name, file count, and per file the path segments, size and modification time), `accept`, `ack {at, epoch}`, `from {file, offset, epoch}`, `saved {file}`, `done {saved}`, `pause`, `resume`, `cancel`.
+**Control** (JSON): the connecting messages of section 2, then `manifest` (pages of at most 60,000 characters: transfer ID, sender's typed name, file count, and per file the path segments, size and modification time), `accept`, `ack {at, epoch}`, `from {file, offset, epoch}`, `saved {file}`, `done {saved}`, `pause`, `resume`, `cancel`. After approval (Stage 12): `key {k}` (recipient to sender, once; 32 random bytes), `kept` (sender: it holds the key, so the page may come back), `challenge {n}` (sender, on every new connection once it holds a key), `proof {r, mac}`, `verified {mac}`, `rejoin {id, file, offset, epoch}` (where the returning recipient carries on; named `rejoin` because `resume` already means un-pause). `mac` is HMAC-SHA256 over a role label, both DTLS fingerprints and both random values; vectors are in `test-vectors/signaling-v1.json`.
 
 **Data** (binary): a 16-byte header `[type][epoch][0][0][file: u32][offset: u64]`, big-endian, then the payload, at most 64 KiB a message. Types: 1 data, 2 block hash (after each 1 MiB block), 3 file end with its fingerprint, 4 file can no longer be read. File fingerprint: BLAKE3 of `passage/1 file`, the size and the block hashes. Cases in `test-vectors/transfer-v1.json`.
 
@@ -110,16 +110,16 @@ A control message can still wait seconds behind queued file data, so a connectio
 
 | Event | What happens | Evidence |
 |---|---|---|
-| Network drops, page stays open | New connection, full handshake, continue from the last written block | Designed (Stage 12). **Today a drop ends the transfer**: finished files stay, the unfinished one is removed |
-| Sender app restarts | State and secrets from the local database; same link and recipient | Designed |
-| Recipient reloads or crashes | Finished files stay; the unfinished file restarts | Partial data discarded on a normal close (step 9A); resume designed |
+| Network drops, page stays open | The page connects again by itself (0.5 s, doubling to 30 s), both sides prove they hold the key, and the sender carries on from the last block the page wrote, re-hashing the earlier blocks of that file. A sender that never answered `kept` (the browser sender) cannot be returned to: there the transfer ends as before | Built (Stage 12, native sender to browser). Tried with two cut connections in one 200 MiB file, bytes identical |
+| Sender program stops without being asked (crash, kill, sign-out) | At the next start the agent reads the protected state file, registers the same room again, and waits for the recipient, who returns as after a drop. A deliberate Quit or Cancel tells the recipient and deletes the state | Built (Stage 12). Tried: agent killed mid-file, started again, page carried on, bytes identical. Only after approval: a link nobody has used yet is not kept |
+| Recipient reloads or closes the tab | With "Keep my place" on (default for files of 256 MiB and up): the page said `later`, the sender waits (up to 7 days), the page reopened from the same link finds its record, asks for the folder again, and carries on from the last finished 64 MiB piece. With it off: finished files stay, the unfinished file restarts, and the sender is told with `bye` | Built (Stage 12). Tried: reload and closed tab, 200 MiB, bytes identical, no pieces left behind |
 | Computer sleeps | App asks Windows to stay awake during a transfer | Designed |
 
 A connection counts as lost after 10 s without a ping reply. Recovery builds a new connection; ICE restart is not used.
 
 Reading a leftover `.crswap` file to avoid restarting is a research idea, not part of this design.
 
-**Stored on the recipient side** (IndexedDB): transfer ID, folder handle, recipient key, finished files and their fingerprints. Never file contents.
+**Stored on the recipient side** (IndexedDB `passage-kept`, only with "Keep my place"): the list of files, folder handle, recipient key (a non-extractable CryptoKey), the file in progress with its finished pieces, files saved and skipped. Never file contents; those are in the folder as `name.part-N` until the file is joined. Deleted when the transfer ends or is stopped. Pieces are 64 MiB; a file needs about twice its size while it is joined.
 **Stored on the sender side, today** (`history.json`, `settings.json` in `%LOCALAPPDATA%\Passage`): the picked names, sizes, status and progress of at most 200 transfers. No link, code, secret or path. An unfinished transfer is marked "interrupted" when the agent next starts.
 **Needed for resume (Stage 12):** manifest, source paths, block hashes (about 10 MB per 300 GB), invitation state and protected secrets, probably in SQLite.
 

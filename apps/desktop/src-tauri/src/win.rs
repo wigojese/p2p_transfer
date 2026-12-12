@@ -10,6 +10,9 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
 };
+use windows_sys::Win32::Security::Cryptography::{
+    CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+};
 use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_GROUPS, TOKEN_QUERY, TokenLogonSid,
 };
@@ -27,6 +30,80 @@ use windows_sys::Win32::System::Threading::{
 
 const POWER_REQUEST_CONTEXT_VERSION: u32 = 0;
 const POWER_REQUEST_CONTEXT_SIMPLE_STRING: u32 = 1;
+
+/// A fixed extra value mixed into the protection, so that another program of the same user
+/// that calls the same Windows function without it cannot read what this one wrote.
+const ENTROPY: &[u8] = b"passage/1 kept transfer";
+
+fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
+    CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_ptr().cast_mut(),
+    }
+}
+
+/// What came back from Windows, copied and freed.
+///
+/// # Safety
+/// `out` must hold a buffer that Windows allocated.
+unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+    // SAFETY: stated by the caller; the buffer is read once and freed once.
+    unsafe {
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData.cast());
+        bytes
+    }
+}
+
+/// Protects data so that only this Windows user can read it back (DPAPI).
+pub fn protect(data: &[u8]) -> io::Result<Vec<u8>> {
+    let (input, entropy) = (blob(data), blob(ENTROPY));
+    let mut out = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: null_mut(),
+    };
+    // SAFETY: the input blobs point to live buffers; Windows fills `out` and it is freed once.
+    unsafe {
+        let ok = CryptProtectData(
+            &input,
+            null_mut(),
+            &entropy,
+            null_mut(),
+            null_mut(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        );
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(take(out))
+    }
+}
+
+/// The reverse of [`protect`]; fails for data protected by another user or another computer.
+pub fn unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
+    let (input, entropy) = (blob(data), blob(ENTROPY));
+    let mut out = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: null_mut(),
+    };
+    // SAFETY: as in `protect`.
+    unsafe {
+        let ok = CryptUnprotectData(
+            &input,
+            null_mut(),
+            &entropy,
+            null_mut(),
+            null_mut(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        );
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(take(out))
+    }
+}
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()

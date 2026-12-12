@@ -4,8 +4,8 @@
 use serde_json::Value;
 use transfer_core::fingerprint;
 use transfer_core::protocol::{
-    Direction, Invitation, Sealer, commitment, fingerprint_of, from_base64, parse_control,
-    parse_setup, short_code, to_base64,
+    Direction, Invitation, Role, Sealer, commitment, fingerprint_of, from_base64, parse_control,
+    parse_setup, proof, proof_matches, short_code, to_base64,
 };
 
 fn vectors() -> Value {
@@ -70,6 +70,70 @@ fn fingerprint_commitment_and_code() {
 }
 
 #[test]
+fn returning_recipient_proof_matches_the_browser() {
+    let v = vectors();
+    let key: [u8; 32] = bytes(&v["recipientKey"]);
+    let (sender, recipient) = (
+        bytes(&v["senderFingerprint"]),
+        bytes(&v["recipientFingerprint"]),
+    );
+    let (n, r) = (bytes(&v["challenge"]), bytes(&v["proofRandom"]));
+    let theirs: [u8; 32] = bytes(&v["recipientProof"]);
+    let mine: [u8; 32] = bytes(&v["senderProof"]);
+    assert_eq!(
+        proof(&key, Role::Recipient, &sender, &recipient, &n, &r),
+        theirs
+    );
+    assert_eq!(proof(&key, Role::Sender, &sender, &recipient, &n, &r), mine);
+    assert!(proof_matches(
+        &key,
+        Role::Recipient,
+        &sender,
+        &recipient,
+        &n,
+        &r,
+        &theirs
+    ));
+    // One side's proof is not the other's, and a different key or value fails.
+    assert!(!proof_matches(
+        &key,
+        Role::Sender,
+        &sender,
+        &recipient,
+        &n,
+        &r,
+        &theirs
+    ));
+    assert!(!proof_matches(
+        &[1; 32],
+        Role::Recipient,
+        &sender,
+        &recipient,
+        &n,
+        &r,
+        &theirs
+    ));
+    assert!(!proof_matches(
+        &key,
+        Role::Recipient,
+        &sender,
+        &recipient,
+        &[0; 32],
+        &r,
+        &theirs
+    ));
+    assert!(!proof_matches(
+        &key,
+        Role::Recipient,
+        &recipient,
+        &sender,
+        &n,
+        &r,
+        &theirs
+    ));
+}
+
+#[test]
 fn bad_messages_are_ignored() {
     let id = "A".repeat(22);
     let long = "x".repeat(8001);
@@ -85,10 +149,16 @@ fn bad_messages_are_ignored() {
     ] {
         assert!(parse_setup(bad.as_bytes()).is_none(), "{bad:.60}");
     }
+    assert!(parse_control(br#"{"t":"kept"}"#).is_some());
+    assert!(parse_control(br#"{"t":"later"}"#).is_some());
     let padded = format!(r#"{{"t":"ping","x":"{}"}}"#, "x".repeat(1000));
     for bad in [
         r#"{"t":"commit","hash":"short"}"#,
         r#"{"t":"bye"}"#,
+        r#"{"t":"key","k":"short"}"#,
+        r#"{"t":"proof","r":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#,
+        r#"{"t":"rejoin","id":"short","file":0,"offset":0,"epoch":0}"#,
+        r#"{"t":"rejoin","id":"AAAAAAAAAAAAAAAAAAAAAA","file":-1,"offset":0,"epoch":0}"#,
         &padded,
     ] {
         assert!(parse_control(bad.as_bytes()).is_none(), "{bad:.60}");

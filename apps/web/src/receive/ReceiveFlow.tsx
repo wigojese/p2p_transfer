@@ -23,8 +23,10 @@ import {
 import { canRunCode, formatLink, parseHash, parseLink, type Invitation } from '@passage/protocol';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useCanSend } from '../landing/useCanSend';
-import { createFolder } from '../net/folder';
+import { createFolder, PIECE, type Folder } from '../net/folder';
+import { keptFor, recorder, type Kept } from '../net/kept';
 import type { Destination } from '../net/receive-files';
+import type { Back, Keeping } from '../net/recipient';
 import { Link } from '../router';
 import { receiveReducer, START, type Ended, type ReceiveEvent, type ReceiveState } from './receive';
 
@@ -72,9 +74,10 @@ const SPENT: Ended[] = [
 export type Connect = (
   invitation: Invitation,
   emit: (event: ReceiveEvent) => void,
+  back?: Back,
 ) => {
   end(): void;
-  accept(destination: Destination): void;
+  accept(destination: Destination, keeping?: Keeping): void;
   pause(value: boolean): void;
   retry(): void;
   skip(): void;
@@ -223,6 +226,11 @@ export function ReceiveFlow({
   // The same device test as for sending: a phone is told to use a computer, not another browser.
   const computer = useCanSend();
   const [session] = useState(() => createSession<ReturnType<Connect>>());
+  // Keeping the place: what a page needs to carry on if it is closed or reloaded.
+  const [rec] = useState(recorder);
+  const [keepPlace, setKeepPlace] = useState(false);
+  const [found, setFound] = useState<Kept | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => () => session.end(), [session]);
 
@@ -241,7 +249,7 @@ export function ReceiveFlow({
   // The folder the person chose, and the writer made for it.
   const [chosen, setChosen] = useState<{
     handle: FileSystemDirectoryHandle;
-    folder: Destination;
+    folder: Folder;
   } | null>(null);
   const [pickFailed, setPickFailed] = useState(false);
 
@@ -249,14 +257,82 @@ export function ReceiveFlow({
     const offer = state.offer!;
     try {
       const handle = await window.showDirectoryPicker({ id: 'passage', mode: 'readwrite' });
-      const folder = await createFolder(handle, offer.paths);
+      const folder = await createFolder(handle, offer.paths, {
+        keep: () => (rec.wanted ? { onSealed: (file, held) => rec.sealed(file, held) } : undefined),
+      });
       setChosen({ handle, folder });
+      // Worth the extra space for something large; the person may change it.
+      const worth = Math.max(0, ...offer.sizes) >= 4 * PIECE;
+      rec.want(worth);
+      setKeepPlace(worth);
       setPickFailed(false);
       dispatch({ type: 'folderReady', folder: { name: handle.name, renamed: folder.renamed } });
     } catch (error) {
       // Closing the picker is not a problem to report.
       if ((error as Error).name !== 'AbortError') setPickFailed(true);
     }
+  };
+
+  // A page that was closed or reloaded in the middle of a transfer finds its place again.
+  const openStep = live && step === 'open';
+  useEffect(() => {
+    const invitation = kept();
+    if (!openStep || !invitation) return;
+    let current = true;
+    void keptFor(invitation.room).then((record) => {
+      if (!current || !record) return;
+      setFound(record);
+      let bytes = 0;
+      for (let i = 0; i < record.file; i++) bytes += record.sizes[i] ?? 0;
+      bytes += (record.held?.pieces.length ?? 0) * PIECE;
+      dispatch({
+        type: 'returning',
+        offer: { name: record.list.name, paths: record.paths, sizes: record.sizes },
+        folder: { name: record.folder.name, renamed: [] },
+        progress: { bytes, saved: record.saved, file: record.file },
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [openStep, dispatch]);
+
+  /** After a return: the browser asks again for access to the folder, then the transfer carries on. */
+  const continueKept = async () => {
+    const invitation = kept();
+    if (!found || !invitation || !connect) return;
+    const granted = await found.folder
+      .requestPermission({ mode: 'readwrite' })
+      .catch(() => 'denied');
+    if (granted !== 'granted') return;
+    const folder = await createFolder(found.folder, found.paths, {
+      tops: found.tops,
+      keep: () => ({ onSealed: (file, held) => rec.sealed(file, held) }),
+    });
+    rec.start(found);
+    dispatch({ type: 'allowAccess' });
+    session.start(connect(invitation, dispatch, { record: found, folder, rec }));
+  };
+
+  /** After a return, the person decides not to carry on: what was set aside goes. */
+  const stopKept = async () => {
+    if (!found || leaving) return;
+    setLeaving(true);
+    const folder = await createFolder(found.folder, found.paths, { tops: found.tops });
+    const granted = await found.folder
+      .requestPermission({ mode: 'readwrite' })
+      .catch(() => 'denied');
+    if (granted === 'granted') {
+      await folder.discard(found.file, found.held).catch(() => {});
+    }
+    rec.start(found);
+    await rec.drop();
+    const invitation = kept();
+    // Tell the sender if it can be reached now; if not, it learns when it next hears from us.
+    if (invitation && connect) {
+      session.start(connect(invitation, () => {}, { record: found, folder, rec, stop: true }));
+    }
+    dispatch({ type: 'decline' });
   };
 
   const allowAndRetry = async () => {
@@ -284,7 +360,12 @@ export function ReceiveFlow({
       if (type === 'decline' || type === 'confirmed') link?.cancel();
       if (type === 'pause') link?.pause(true);
       if (type === 'resume') link?.pause(false);
-      if (type === 'startReceiving' && chosen) link?.accept(chosen.folder);
+      if (type === 'startReceiving' && chosen) {
+        link?.accept(
+          chosen.folder,
+          rec.wanted ? { rec, folder: chosen.handle, tops: chosen.folder.tops } : undefined,
+        );
+      }
       if (type === 'spaceFreed' || type === 'retryFile') link?.retry();
       if (type === 'finishWithout') link?.skip();
     } else if (type === 'decline') session.end();
@@ -561,6 +642,23 @@ export function ReceiveFlow({
                   will be saved with a number, such as “{folder.renamed[0]![1]}”.
                 </p>
               )}
+              <label className="flow-check">
+                <input
+                  type="checkbox"
+                  checked={keepPlace}
+                  onChange={(event) => {
+                    rec.want(event.target.checked);
+                    setKeepPlace(event.target.checked);
+                  }}
+                />
+                <span>
+                  <b>Keep my place if this page closes</b>
+                  <span className="muted">
+                    Saved in pieces, so a closed or reloaded page can carry on. Needs about twice
+                    the space for the file being received, and a little time to join it at the end.
+                  </span>
+                </span>
+              </label>
               <Actions>
                 <Button primary onClick={send('startReceiving')}>
                   Start receiving
@@ -696,6 +794,15 @@ export function ReceiveFlow({
   if (mode === 'disk' || mode === 'permission' || mode === 'corrupt' || mode === 'return') {
     const cancel: Control = ['Cancel transfer', send('ask')];
     const real: Partial<Record<typeof mode, Trouble>> = {
+      return: {
+        title: 'Pick up where you left off',
+        happened: `${plural(state.progress.saved, 'file')} saved so far. ${nameOf(state.progress.file)} continues from its last saved piece.`,
+        safe: `Saved files are in “${state.folder?.name ?? 'your folder'}”. Part of the file in progress may be received again. Nothing is changed until you continue.`,
+        actions: [
+          ['Allow folder and continue', () => void continueKept()],
+          ['Stop here', () => void stopKept()],
+        ],
+      },
       disk: {
         title: 'Not enough space',
         happened: `The drive had no room for ${nameOf(state.stuck)}.`,
@@ -812,7 +919,7 @@ export function ReceiveFlow({
         <SampleProgress held={mode !== 'moving'} sender={false} />
       )}
       <Connection up={mode !== 'lost'} via={live ? state.via : undefined} />
-      <Actions>
+      <Actions stay>
         {/* One button, so focus stays on it as its label changes. */}
         {mode !== 'lost' && (
           <Button

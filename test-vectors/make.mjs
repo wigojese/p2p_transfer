@@ -1,7 +1,7 @@
 // Writes signaling-v1.json with Node's own crypto, independently of both implementations.
 // Run: node test-vectors/make.mjs
 import { Buffer } from 'node:buffer';
-import { createCipheriv, createHash, hkdfSync } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, hkdfSync } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
 const bytes = (length, start) => Buffer.from({ length }, (_, i) => (start + i) % 256);
@@ -30,6 +30,25 @@ const r = bytes(32, 200);
 const digest = sha256(Buffer.from('passage/1 code'), senderPrint, recipientPrint, s, r);
 const code = String(digest.readUInt32BE(0) % 1_000_000).padStart(6, '0');
 
+// Returning recipient: HMAC-SHA256 over a label per direction, both fingerprints, n and r.
+const counting = (length, start) =>
+  Buffer.from(Uint8Array.from({ length }, (_, i) => (start + i) % 256));
+const recipientKey = counting(32, 150);
+const challenge = counting(32, 60);
+const proofRandom = counting(32, 90);
+const mac = (role) =>
+  createHmac('sha256', recipientKey)
+    .update(
+      Buffer.concat([
+        Buffer.from(`passage/1 proof ${role}`),
+        senderPrint,
+        recipientPrint,
+        challenge,
+        proofRandom,
+      ]),
+    )
+    .digest();
+
 const vectors = {
   owner: b64(owner),
   room: b64(roomId),
@@ -46,6 +65,11 @@ const vectors = {
   senderRandom: b64(s),
   recipientRandom: b64(r),
   commitment: b64(sha256(s)),
+  recipientKey: b64(recipientKey),
+  challenge: b64(challenge),
+  proofRandom: b64(proofRandom),
+  recipientProof: b64(mac('recipient')),
+  senderProof: b64(mac('sender')),
   code,
 };
 

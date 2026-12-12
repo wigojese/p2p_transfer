@@ -260,7 +260,7 @@ From its documentation (written for v2.1.0; latest release seen v2.2.0, which in
 | Only one agent? | A second one is refused by the pipe | Spike |
 | Pipe limited to the user? | One permission entry, the current user. Refusal of another account is untested | Spike |
 | Keeping awake | Request accepted. Not confirmed with `powercfg` (needs an administrator). It cannot stop lid-close or power-button sleep | Spike, Microsoft docs |
-| Start at login | Per-user `Run` key; no timing guarantee, 260 characters. **Not tried**: it changes the computer | Microsoft docs |
+| Start at login | Per-user `Run` key; no timing guarantee, 260 characters. **Tried in Stage 11 (debug build):** turning the setting on wrote the entry, an agent started from the stored command stayed up past the 30 s idle limit, and turning it off removed the entry. No real Windows sign-in was performed. | Tested |
 | Tray, single window | Tauri has a tray feature and a single-instance plugin | Tauri docs, not built |
 | Shutdown and sign-out | Windows asks processes that have a window; what a windowless one receives is not settled | Microsoft docs |
 | Computer restart, job objects | | Not tested |

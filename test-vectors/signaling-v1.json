@@ -23,5 +23,10 @@
   "senderRandom": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "recipientRandom": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "commitment": "Zmh6rfhivXdsj8GLjp-OIAiXFIVu4jOzkCpZHQ1fKSU",
+  "recipientKey": "lpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLU",
+  "challenge": "PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWls",
+  "proofRandom": "WltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHk",
+  "recipientProof": "UFQGl_5kwfZfq3dBR_U5VcAgJDRZoSNOI1jLhTMivmg",
+  "senderProof": "C-YjLpha2JrZSRD3bhRy_-kTap3WL3QSGyqZQNxd3pg",
   "code": "533927"
 }

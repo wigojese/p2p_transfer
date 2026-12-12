@@ -145,8 +145,11 @@ export function SampleControls({ controls }: { controls: Control[] }) {
   );
 }
 
-export const Actions = ({ children }: { children: ReactNode }) => (
-  <div className="flow-actions">{children}</div>
+/** `stay`: kept in view at the bottom of the window while the rest of the page scrolls. */
+export const Actions = ({ children, stay }: { children: ReactNode; stay?: boolean }) => (
+  <div className="flow-actions" data-stay={stay || undefined}>
+    {children}
+  </div>
 );
 
 const SHOWN = 100;

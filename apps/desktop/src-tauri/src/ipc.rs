@@ -94,6 +94,8 @@ pub enum Status {
     Sending,
     /// Everything is sent; they are saving it.
     Finishing,
+    /// The connection ended and the recipient may come back; the link stays live.
+    Away,
     Done,
     Declined,
     Mismatch,
@@ -111,7 +113,12 @@ impl Status {
     pub fn active(self) -> bool {
         matches!(
             self,
-            Self::Waiting | Self::Code | Self::Connected | Self::Sending | Self::Finishing
+            Self::Waiting
+                | Self::Code
+                | Self::Connected
+                | Self::Sending
+                | Self::Finishing
+                | Self::Away
         )
     }
 }

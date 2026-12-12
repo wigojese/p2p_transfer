@@ -1,6 +1,10 @@
 # Changelog
 
+## 2026-12-12
+- Stage 12 approved by the user (not yet committed): recipient key and proof, reconnect, a page that keeps its place after reload or closed tab, the Windows sender carrying on after being killed (protected state file), test-only fault switches, failure-mode tests, size ladder to 10 GiB. Fixed the signaling server closing a sender's socket after 10 s, and Pause/Cancel falling below the fold.
+
 ## 2026-12-11
+- Stage 11 approved, committed and pushed (fb7fc38). Start at sign-in tested in the debug build: entry written, agent started from it stayed up, entry removed. Stage 12 started.
 - Stage 11: the Windows app sends files to a browser through a background agent that outlives its window; history, settings, tray and notifications.
 - Stage 10 approved, committed and pushed.
 - Stage 10: files and folders go from browser to browser, checked block by block and written straight to the chosen folder.

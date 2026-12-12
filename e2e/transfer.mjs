@@ -43,6 +43,15 @@ async function launch(channel, role, init) {
   });
   tab.on('pageerror', (error) => problems.push(error.message));
   tab.profile = profile;
+  tab.frames = [];
+  tab.on('websocket', (socket) => {
+    // Only the kind of message, never a value in it: tokens and sealed data stay unseen.
+    const note = (way) => (frame) =>
+      tab.frames.push(`${way}${/"type":"(\w+)"/.exec(String(frame.payload))?.[1] ?? '?'}`);
+    socket.on('framesent', note('>'));
+    socket.on('framereceived', note('<'));
+    socket.on('close', () => tab.frames.push('closed'));
+  });
   browsers[role] = context;
   return tab;
 }
@@ -65,9 +74,30 @@ async function offer(files, { folder, from = 'chrome', to = 'msedge', init, name
   const recipient = await launch(to, 'receive');
   await recipient.goto(await sender.getByLabel('Private link').inputValue());
   await press(recipient, 'Connect');
-  await recipient
-    .getByRole('heading', { level: 1, name: /wants to send you \d/ })
-    .waitFor({ timeout: 30_000 });
+  try {
+    await recipient
+      .getByRole('heading', { level: 1, name: /wants to send you \d/ })
+      .waitFor({ timeout: 30_000 });
+  } catch (error) {
+    const seen = async (tab) =>
+      (
+        await tab
+          .locator('main')
+          .innerText()
+          .catch(() => '?')
+      )
+        .replace(/\s+/g, ' ')
+        .slice(0, 160);
+    console.error(
+      'DIAG frames sender:',
+      JSON.stringify(sender.frames),
+      'recipient:',
+      JSON.stringify(recipient.frames),
+    );
+    console.error('DIAG problems:', JSON.stringify(problems.slice(-6)));
+    console.error('DIAG recipient:', await seen(recipient), '| sender:', await seen(sender));
+    throw error;
+  }
   return { sender, recipient };
 }
 

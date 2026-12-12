@@ -595,7 +595,7 @@ export function SendFlow(props: Props) {
         <SampleProgress held={mode !== 'moving'} sender />
       )}
       <Connection up={mode !== 'lost'} via={live ? state.via : undefined} />
-      <Actions>
+      <Actions stay>
         {/* One button, so focus stays on it as its label changes. */}
         {mode !== 'lost' && (
           <Button

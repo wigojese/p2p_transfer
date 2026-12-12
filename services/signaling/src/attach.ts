@@ -83,9 +83,9 @@ export function attachSignaling(server: HttpServer, options: Options = {}) {
       ws.on('pong', () => alive.add(ws));
       ws.on('message', (data: RawData, binary: boolean) => {
         if (binary) return ws.close();
-        peer.message(data.toString());
-        // Give the role a moment to be assigned, then switch to its lifetime.
-        setImmediate(() => {
+        // Once the message is dealt with the role is known (registering takes a moment, and a
+        // sender says nothing more), so switch to the lifetime that role gets.
+        void peer.message(data.toString()).then(() => {
           const role = peer.role();
           if (role === timed || (role !== 'sender' && role !== 'recipient')) return;
           timed = role;

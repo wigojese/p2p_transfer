@@ -5,11 +5,25 @@ use std::error::Error;
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::unbounded_channel;
 
 use crate::agent::{self, Input};
 use crate::ipc::Request;
+
+/// One Windows notification. An installed app is shown under its own name; a build run from
+/// the project folder is not registered with Windows, so it borrows PowerShell's.
+fn show(identifier: &str, body: &str) -> Result<(), notify_rust::error::Error> {
+    let mut notification = notify_rust::Notification::new();
+    notification.summary("Passage").body(body).auto_icon();
+    let in_project = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
+        .is_some_and(|dir| dir.ends_with("target\\debug") || dir.ends_with("target\\release"));
+    if !in_project {
+        notification.app_id(identifier);
+    }
+    notification.show().map(|_| ())
+}
 
 pub fn run() -> Result<(), Box<dyn Error>> {
     let config = crate::config()?;
@@ -19,7 +33,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows.clear();
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Passage", true, None::<&str>)?;
             let pause =
@@ -56,15 +69,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let ended = agent::run(config, inbox, inputs, notices).await;
                 handle.exit(if ended.is_ok() { 0 } else { 1 });
             });
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                while let Some(notice) = noticed.recv().await {
-                    let _ = handle
-                        .notification()
-                        .builder()
-                        .title("Passage")
-                        .body(notice.body)
-                        .show();
+            // A thread of its own: the library talks to Windows from the thread it is called
+            // on, and the plugin that wrapped it dropped every error.
+            let identifier = app.config().identifier.clone();
+            std::thread::spawn(move || {
+                while let Some(notice) = noticed.blocking_recv() {
+                    if let Err(error) = show(&identifier, notice.body) {
+                        // Only the reason Windows gave; a notice never carries a link or code.
+                        eprintln!("notification not shown: {error}");
+                    }
                 }
             });
             Ok(())

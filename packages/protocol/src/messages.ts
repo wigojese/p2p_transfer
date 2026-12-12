@@ -20,6 +20,17 @@ export type Control =
   | { t: 'random'; r: string }
   | { t: 'reveal'; s: string }
   | { t: 'approved' }
+  // After approval: the recipient's key, and on every later connection the proof of it.
+  | { t: 'key'; k: string }
+  /** The sender holds the key and will know this recipient again; without it nobody retries. */
+  | { t: 'kept' }
+  /** The page is closing but keeps what it needs to come back; unlike `bye`, not final. */
+  | { t: 'later' }
+  | { t: 'challenge'; n: string }
+  | { t: 'proof'; r: string; mac: string }
+  | { t: 'verified'; mac: string }
+  /** From a returning recipient: everything before this file is saved; carry on here. */
+  | { t: 'rejoin'; id: string; file: number; offset: number; epoch: number }
   | { t: 'ping' }
   | { t: 'bye'; reason: RefusalReason }
   // After approval only. The list of files, in as many pages as it needs.
@@ -83,6 +94,13 @@ const CONTROL: Record<Control['t'], Record<string, Check>> = {
   random: { r: b32 },
   reveal: { s: b32 },
   approved: {},
+  key: { k: b32 },
+  kept: {},
+  later: {},
+  challenge: { n: b32 },
+  proof: { r: b32, mac: b32 },
+  verified: { mac: b32 },
+  rejoin: { id: nonce, file: count, offset: count, epoch: count },
   ping: {},
   bye: { reason },
   manifest: {

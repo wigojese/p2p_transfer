@@ -36,27 +36,43 @@ export type ReceiveReport =
 const trouble = (error: unknown): Trouble =>
   (error as Error)?.name === 'QuotaExceededError' ? 'disk' : 'folder';
 
+/** Where a page that closed and came back carries on. */
+export type Resume = {
+  file: number;
+  offset: number;
+  saved: number;
+  skipped: number[];
+  /** The hash of each block already kept of that file. */
+  hashes: Uint8Array[];
+};
+
+/** What is worth remembering if the page closes: which file, and what is already settled. */
+export type Checkpoint = { file: number; saved: number; skipped: number[] };
+
 export function createFileReceiver(
   sizes: number[],
   destination: Destination,
   hasher: Hasher,
   send: (message: Control) => void,
   report: (event: ReceiveReport) => void,
+  options: { resume?: Resume; checkpoint?: (now: Checkpoint) => void } = {},
 ) {
   const starts = [0];
   for (const size of sizes) starts.push(starts.at(-1)! + size);
   const total = starts[sizes.length]!;
 
-  let file = 0;
-  let offset = 0;
+  const { resume, checkpoint } = options;
+  let file = resume?.file ?? 0;
+  let offset = resume?.offset ?? 0;
   let epoch = 0;
   let chunks: Uint8Array[] = [];
   let buffered = 0;
-  let hashes: Uint8Array[] = [];
+  let hashes: Uint8Array[] = resume?.hashes ?? [];
   let writer: Writer | null = null;
   let tries = 0;
-  let saved = 0;
-  const skipped: number[] = [];
+  let saved = resume?.saved ?? 0;
+  const skipped: number[] = [...(resume?.skipped ?? [])];
+  const remember = () => checkpoint?.({ file, saved, skipped: [...skipped] });
   let halted = false;
   let over = false;
   let tail: Promise<unknown> = Promise.resolve();
@@ -95,8 +111,10 @@ export function createFileReceiver(
     if (to !== file || at === 0) hashes = [];
     // Asking for the same block again must not reset how often it has failed.
     if (to !== file) tries = 0;
+    const moved = to !== file;
     file = to;
     offset = at;
+    if (moved) remember();
     chunks = [];
     buffered = 0;
     epoch += 1;
@@ -109,6 +127,7 @@ export function createFileReceiver(
     offset = 0;
     hashes = [];
     tries = 0;
+    remember();
     if (!finish()) progress();
   };
 
@@ -221,6 +240,18 @@ export function createFileReceiver(
       over = true;
       return tail.then(discard);
     },
+    /**
+     * After the connection was replaced: where to carry on. Anything half received is dropped,
+     * and frames still on their way from the old connection are ignored. Null when over.
+     */
+    rejoin: () =>
+      queue(() => {
+        chunks = [];
+        buffered = 0;
+        tries = 0;
+        epoch += 1;
+        return { file, offset, epoch };
+      }) as Promise<{ file: number; offset: number; epoch: number } | undefined>,
     /** Settles once everything received so far has been dealt with. */
     idle: () => tail,
   };

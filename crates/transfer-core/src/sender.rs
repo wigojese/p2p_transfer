@@ -23,10 +23,11 @@ use webrtc::peer_connection::{
     RTCIceCandidateInit, RTCIceServer, RTCPeerConnectionIceEvent, RTCSessionDescription,
 };
 
-use crate::files::{BLOCK, Report, Source, ToPump, manifest_pages, pump};
+use crate::files::{BLOCK, Fault, Report, Source, Start, ToPump, manifest_pages, pump};
 use crate::protocol::{
-    Candidate, Control, Direction, Invitation, Reason, Sealer, Setup, commitment, fingerprint_of,
-    from_base64, parse_control, parse_setup, random, short_code, to_base64,
+    Candidate, Control, Direction, Invitation, Reason, Role, Sealer, Setup, commitment,
+    fingerprint_of, from_base64, parse_control, parse_setup, proof, proof_matches, random,
+    short_code, to_base64,
 };
 
 /// A public address helper only. There is no relay (TURN) address, so none can be used.
@@ -42,6 +43,12 @@ const RETRIES: u32 = 5;
 const MAX_QUEUED: usize = 8 * BLOCK as usize;
 /// How long a goodbye may take, behind whatever the connection is already carrying.
 const GOODBYE_WITHIN: Duration = Duration::from_secs(15);
+/// A returning connection that has not proved itself by then is dropped.
+const PROOF_WITHIN: Duration = Duration::from_secs(10);
+/// A recipient away for this long without a word has given up (decision D6).
+const AWAY_LAPSE: Duration = Duration::from_secs(7 * 24 * 3600);
+/// The longest wait between attempts to reach the signaling server again.
+const LONGEST_WAIT: u64 = 30;
 
 pub struct Options {
     /// The signaling server, for example `wss://example.invalid/signal`.
@@ -57,17 +64,43 @@ pub struct Options {
     pub name: String,
     /// What is offered. Nothing about it is sent before approval.
     pub files: Arc<[Source]>,
+    /// Test conditions; `Fault::default()` is none.
+    pub fault: Fault,
+    /// A transfer that was under way when the program stopped: carries on with the same link
+    /// and recipient key, and waits for the recipient to come back.
+    pub restore: Option<Kept>,
+}
+
+/// What is needed to carry on with an approved transfer after the program was closed.
+/// It holds secrets: keep it only where it is protected, and delete it when the transfer ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    pub owner: [u8; 32],
+    pub secret: [u8; 16],
+    /// The recipient's key.
+    pub key: [u8; 32],
+    /// The identifier of the list of files, which the returning recipient repeats.
+    pub list: String,
+    pub paused: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     LinkReady(String),
+    /// The transfer can now be carried on after a restart: keep this, protected, until it ends.
+    Keep(Kept),
     /// With a code, the sender is waiting for [`Command::Approve`].
     RecipientConnected {
         code: Option<String>,
     },
     RecipientLeft,
     ConnectionLost,
+    /// The connection ended, and the recipient may come back and prove itself.
+    Away,
+    /// A returning recipient proved itself; it is looking at the list or about to continue.
+    Returned,
+    /// The returning recipient said where it was, and sending carries on from there.
+    Resumed,
     Expired,
     Unreachable,
     /// How the two are connected, from this side's own addresses.
@@ -134,6 +167,9 @@ enum Input {
     Candidate(Key, Candidate),
     Channel(Key, DataChannelEvent),
     OpenTimeout(Key),
+    ProofTimeout(Key),
+    /// The recipient has been away since this count of times it went away.
+    AwayLapse(u64),
     Transfer(Key, Report),
 }
 
@@ -172,6 +208,8 @@ struct Peer {
     heard: Instant,
     /// The random value behind the commitment, until it has been revealed.
     secret: Option<[u8; 32]>,
+    /// Set while a returning recipient has been asked to prove itself.
+    challenge: Option<[u8; 32]>,
     transfer: Option<Transfer>,
 }
 
@@ -202,6 +240,18 @@ struct Sender {
     peers: HashMap<u64, Peer>,
     holder: Option<u64>,
     approved: bool,
+    /// Names the list of files, the same on every connection of this invitation.
+    list: String,
+    /// The recipient's key, once it has sent it. From then on only it is let back in.
+    key: Option<[u8; 32]>,
+    /// The recipient accepted the list at least once.
+    accepted: bool,
+    /// This side paused it; a returning recipient finds it paused.
+    paused: bool,
+    /// Test only: bytes (in MiB) still to cut the connection at.
+    drops: Vec<u64>,
+    /// How many times the recipient has gone away; a lapse timer only counts for the latest.
+    aways: u64,
     closed_for: Option<Reason>,
     registered: bool,
     retries: u32,
@@ -216,12 +266,16 @@ async fn run(
     events: UnboundedSender<Event>,
 ) {
     let (inbox, mut inputs) = unbounded_channel();
-    let invitation = Invitation::new();
+    let restore = options.restore.clone();
+    let invitation = restore.as_ref().map_or_else(Invitation::new, |kept| {
+        Invitation::from_parts(kept.owner, kept.secret)
+    });
     let sealer = Sealer::new(
         &invitation.room(),
         &invitation.secret,
         Direction::ToRecipient,
     );
+    let drops = options.fault.drop_at.clone();
     let expiry = sleep(options.expires_after);
     tokio::pin!(expiry);
     let mut expiry_done = false;
@@ -237,7 +291,15 @@ async fn run(
         sessions: 0,
         peers: HashMap::new(),
         holder: None,
-        approved: false,
+        approved: restore.is_some(),
+        list: restore
+            .as_ref()
+            .map_or_else(|| to_base64(&random::<16>()), |kept| kept.list.clone()),
+        key: restore.as_ref().map(|kept| kept.key),
+        accepted: restore.is_some(),
+        paused: restore.as_ref().is_some_and(|kept| kept.paused),
+        drops,
+        aways: 0,
         closed_for: None,
         registered: false,
         retries: 0,
@@ -245,6 +307,10 @@ async fn run(
         closing: JoinSet::new(),
     };
     sender.listen();
+    if restore.is_some() {
+        // Nobody is connected yet: the recipient is expected to come back.
+        sender.away().await;
+    }
 
     while !sender.over {
         tokio::select! {
@@ -279,6 +345,19 @@ async fn run(
 impl Sender {
     fn emit(&self, event: Event) {
         let _ = self.events.send(event);
+    }
+
+    /// Tells whoever holds the transfer what to keep so it survives a restart.
+    fn keep(&self) {
+        if let Some(key) = self.key {
+            self.emit(Event::Keep(Kept {
+                owner: self.invitation.owner,
+                secret: self.invitation.secret,
+                key,
+                list: self.list.clone(),
+                paused: self.paused,
+            }));
+        }
     }
 
     /// Connects to the signaling server and registers the room.
@@ -383,17 +462,27 @@ impl Sender {
         };
         self.approved = true;
         self.say(id, &Control::Approved).await;
-        let list = to_base64(&random::<16>());
+        self.offer_list(id).await;
+    }
+
+    /// The list of files, and how the two are connected.
+    async fn offer_list(&mut self, id: u64) {
         let Some(channel) = self.peers.get(&id).map(|peer| peer.channel.clone()) else {
             return;
         };
         // A recipient rejects an empty list; there is simply nothing to offer then.
         if !self.options.files.is_empty() {
-            for page in manifest_pages(&list, &self.options.name, &self.options.files) {
+            for page in manifest_pages(&self.list, &self.options.name, &self.options.files) {
                 let _ = channel.send_text(&page).await;
             }
         }
-        let pc = self.peers[&id].pc.clone();
+        self.announce_route(id).await;
+    }
+
+    async fn announce_route(&mut self, id: u64) {
+        let Some(pc) = self.peers.get(&id).map(|peer| peer.pc.clone()) else {
+            return;
+        };
         if let Some(route) = route_of(&pc).await {
             self.emit(Event::Route(route));
         }
@@ -401,9 +490,10 @@ impl Sender {
 
     /// Reads the files in one task and sends the frames on in another, which waits
     /// whenever enough is already queued.
-    fn transfer(&mut self, id: u64) {
+    fn transfer(&mut self, id: u64, start: Start) {
         let inbox = self.inbox.clone();
         let files = self.options.files.clone();
+        let fault = self.options.fault.clone();
         let Some(peer) = self.peers.get_mut(&id) else {
             return;
         };
@@ -414,9 +504,16 @@ impl Sender {
         let (to_pump, messages) = unbounded_channel();
         let (frames, mut queued) = channel::<BytesMut>(4);
         let data = peer.data.clone();
-        let reading = tokio::spawn(pump(files, messages, frames, move |report| {
-            let _ = inbox.send(Input::Transfer(key, report));
-        }));
+        let reading = tokio::spawn(pump(
+            files,
+            messages,
+            frames,
+            move |report| {
+                let _ = inbox.send(Input::Transfer(key, report));
+            },
+            start,
+            fault,
+        ));
         let sending = tokio::spawn(async move {
             while !matches!(data.ready_state().await, Ok(RTCDataChannelState::Open)) {
                 sleep(Duration::from_millis(20)).await;
@@ -445,6 +542,8 @@ impl Sender {
         let Some(id) = self.holder.filter(|_| self.approved) else {
             return;
         };
+        self.paused = value;
+        self.keep();
         self.to_pump(ToPump::Pause(value));
         let message = if value {
             Control::Pause
@@ -465,10 +564,27 @@ impl Sender {
         match message {
             Control::Accept => {
                 if self.peers.get(&id).is_some_and(|p| p.transfer.is_none()) {
+                    self.accepted = true;
                     self.emit(Event::Accepted);
-                    self.transfer(id);
+                    self.transfer(id, Start::default());
                 }
             }
+            Control::Key { k } => {
+                // Once only, and only from the one that was approved.
+                if self.key.is_none() {
+                    self.key = from_base64(&k);
+                }
+                if self.key.is_some() {
+                    self.say(id, &Control::Kept).await;
+                    self.keep();
+                }
+            }
+            Control::Rejoin {
+                id: list,
+                file,
+                offset,
+                epoch,
+            } => self.rejoin(id, &list, file, offset, epoch),
             Control::Cancel => {
                 let started = self.peers.get(&id).is_some_and(|p| p.transfer.is_some());
                 self.emit(if started {
@@ -503,6 +619,78 @@ impl Sender {
         }
     }
 
+    /// A returning recipient says where it has got to. Only a recipient that proved itself
+    /// gets here, and only once per connection.
+    fn rejoin(&mut self, id: u64, list: &str, file: u64, offset: u64, epoch: u64) {
+        let files = &self.options.files;
+        let count = files.len() as u64;
+        let place = match usize::try_from(file).ok().and_then(|at| files.get(at)) {
+            Some(source) => {
+                offset <= source.size && (offset.is_multiple_of(BLOCK) || offset == source.size)
+            }
+            None => file == count && offset == 0,
+        };
+        let fresh = self
+            .peers
+            .get(&id)
+            .is_some_and(|peer| peer.transfer.is_none());
+        if list != self.list || !self.accepted || !place || !fresh {
+            return;
+        }
+        self.emit(Event::Resumed);
+        let start = Start {
+            file: file as usize,
+            offset,
+            epoch,
+        };
+        self.transfer(id, start);
+        if self.paused {
+            self.to_pump(ToPump::Pause(true));
+        }
+    }
+
+    /// A returning recipient's proof. Only a valid one replaces the connection in use.
+    async fn proved(&mut self, id: u64, r: &str, mac: &str) {
+        let (Some(key), Some(peer)) = (self.key, self.peers.get_mut(&id)) else {
+            return;
+        };
+        let Some(n) = peer.challenge.take() else {
+            return;
+        };
+        let pc = peer.pc.clone();
+        let mine = pc
+            .local_description()
+            .await
+            .and_then(|d| fingerprint_of(&d.sdp));
+        let other = pc
+            .remote_description()
+            .await
+            .and_then(|d| fingerprint_of(&d.sdp));
+        let valid = match (mine, other, from_base64::<32>(r), from_base64::<32>(mac)) {
+            (Some(mine), Some(other), Some(r), Some(mac))
+                if proof_matches(&key, Role::Recipient, &mine, &other, &n, &r, &mac) =>
+            {
+                Some((mine, other, r))
+            }
+            _ => None,
+        };
+        let Some((mine, other, r)) = valid else {
+            return self.drop_peer(id, Some(Reason::InUse)).await;
+        };
+        if let Some(old) = self.holder.filter(|old| *old != id) {
+            self.drop_peer(old, None).await;
+        }
+        self.holder = Some(id);
+        let mac = to_base64(&proof(&key, Role::Sender, &mine, &other, &n, &r));
+        self.say(id, &Control::Verified { mac }).await;
+        self.emit(Event::Returned);
+        if self.accepted {
+            self.announce_route(id).await;
+        } else {
+            self.offer_list(id).await;
+        }
+    }
+
     fn report(&mut self, report: Report) {
         let event = match report {
             Report::Progress { bytes, saved } => Event::Progress { bytes, saved },
@@ -530,12 +718,25 @@ impl Sender {
         let held = self.holder == Some(id);
         self.drop_peer(id, None).await;
         if held {
-            self.emit(if self.approved {
-                Event::ConnectionLost
-            } else {
+            self.emit(if !self.approved {
                 Event::RecipientLeft
+            } else if self.key.is_some() {
+                return self.away().await;
+            } else {
+                Event::ConnectionLost
             });
         }
+    }
+
+    /// The recipient is gone but may come back: say so, and give up after a week.
+    async fn away(&mut self) {
+        self.emit(Event::Away);
+        self.aways += 1;
+        let (inbox, count) = (self.inbox.clone(), self.aways);
+        tokio::spawn(async move {
+            sleep(AWAY_LAPSE).await;
+            let _ = inbox.send(Input::AwayLapse(count));
+        });
     }
 
     async fn ping(&mut self) {
@@ -559,12 +760,15 @@ impl Sender {
                 self.heard_server(&text).await;
             }
             // After approval the direct channel no longer depends on the server.
-            Input::ServerClosed(generation) if generation == self.generation && !self.approved => {
+            // A recipient that holds the key can come back, so the room is kept registered.
+            Input::ServerClosed(generation)
+                if generation == self.generation && (!self.approved || self.key.is_some()) =>
+            {
                 self.server = None;
-                if self.registered && self.retries < RETRIES {
+                if self.registered && (self.retries < RETRIES || self.approved) {
                     self.retries += 1;
                     let inbox = self.inbox.clone();
-                    let wait = Duration::from_secs(self.retries.into());
+                    let wait = Duration::from_secs(u64::from(self.retries).min(LONGEST_WAIT));
                     tokio::spawn(async move {
                         sleep(wait).await;
                         let _ = inbox.send(Input::Reconnect);
@@ -574,7 +778,7 @@ impl Sender {
                     self.over = true;
                 }
             }
-            Input::Reconnect if !self.approved => self.listen(),
+            Input::Reconnect if !self.approved || self.key.is_some() => self.listen(),
             Input::Candidate(key, candidate) if self.current(key) => {
                 let sn = self.peers[&key.id].sn.clone();
                 self.tell(key.id, &Setup::Candidate { sn, candidate });
@@ -587,9 +791,31 @@ impl Sender {
                 DataChannelEvent::OnClose => self.lost(key.id).await,
                 _ => {}
             },
-            Input::Transfer(key, report) if self.current(key) => self.report(report),
+            Input::Transfer(key, report) if self.current(key) => {
+                let written = match &report {
+                    Report::Progress { bytes, .. } => Some(*bytes),
+                    _ => None,
+                };
+                self.report(report);
+                // Test only: the connection is cut when the recipient has written enough.
+                if written.is_some_and(|bytes| {
+                    self.drops.first().is_some_and(|at| bytes >= at * (1 << 20))
+                }) {
+                    self.drops.remove(0);
+                    self.lost(key.id).await;
+                }
+            }
             Input::OpenTimeout(key) if self.current(key) && !self.peers[&key.id].open => {
                 self.drop_peer(key.id, None).await;
+            }
+            Input::ProofTimeout(key)
+                if self.current(key) && self.peers[&key.id].challenge.is_some() =>
+            {
+                self.drop_peer(key.id, Some(Reason::InUse)).await;
+            }
+            Input::AwayLapse(count) if count == self.aways && self.holder.is_none() => {
+                self.emit(Event::RecipientLeft);
+                self.over = true;
             }
             _ => {}
         }
@@ -633,7 +859,9 @@ impl Sender {
         };
         match message {
             Setup::Hello { v, rn } => {
-                let taken = (self.approved || self.holder.is_some()).then_some(Reason::InUse);
+                // Once the recipient has a key, a visitor is let in only to prove it has it.
+                let taken = ((self.approved || self.holder.is_some()) && self.key.is_none())
+                    .then_some(Reason::InUse);
                 if let Some(reason) = self.closed_for.or(taken) {
                     self.tell(from, &Setup::Refused { rn, reason });
                 } else if !self.peers.contains_key(&from)
@@ -744,6 +972,7 @@ impl Sender {
                 answered: false,
                 heard: Instant::now(),
                 secret: None,
+                challenge: None,
                 transfer: None,
             },
         );
@@ -763,6 +992,21 @@ impl Sender {
         };
         peer.open = true;
         peer.heard = Instant::now();
+        if let (Some(_), None) = (self.key, self.closed_for) {
+            // Whoever comes, even with the right link, proves it is the recipient.
+            let n = random();
+            peer.challenge = Some(n);
+            let key = Key {
+                id,
+                session: peer.session,
+            };
+            let inbox = self.inbox.clone();
+            tokio::spawn(async move {
+                sleep(PROOF_WITHIN).await;
+                let _ = inbox.send(Input::ProofTimeout(key));
+            });
+            return self.say(id, &Control::Challenge { n: to_base64(&n) }).await;
+        }
         // One recipient only (D4): whoever comes second is told the link is taken.
         if self.holder.is_some() || self.approved || self.closed_for.is_some() {
             let reason = self.closed_for.unwrap_or(Reason::InUse);
@@ -791,11 +1035,34 @@ impl Sender {
         match message {
             Control::Bye { .. } => {
                 let held = self.holder == Some(id);
+                // A goodbye is final. Only a connection that went quiet is waited for: a page
+                // that is closed or reloaded cannot come back until it keeps what it needs to
+                // (a later step), and waiting for it would never end.
+                let done = held && self.approved;
                 self.drop_peer(id, None).await;
                 if held {
                     self.emit(Event::RecipientLeft);
                 }
+                // Like a cancel: the transfer is over, and the link is not kept waiting.
+                if done {
+                    self.over = true;
+                }
             }
+            Control::Later => {
+                // The page is closing but keeps what it needs to come back (a goodbye without
+                // `later` is final).
+                let held = self.holder == Some(id);
+                let returns = self.approved && self.key.is_some();
+                self.drop_peer(id, None).await;
+                if held {
+                    if returns {
+                        self.away().await;
+                    } else {
+                        self.emit(Event::RecipientLeft);
+                    }
+                }
+            }
+            Control::Proof { r, mac } => self.proved(id, &r, &mac).await,
             Control::Random { r } => {
                 // Taking the secret means it is revealed once.
                 let (Some(secret), Some(theirs)) = (peer.secret.take(), from_base64::<32>(&r))

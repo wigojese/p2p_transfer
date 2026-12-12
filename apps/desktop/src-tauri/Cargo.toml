@@ -12,13 +12,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "=2.13.0", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
-tauri-plugin-notification = "2"
+notify-rust = "4.19"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 transfer-core = { path = "../../../crates/transfer-core" }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
   "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_Registry",

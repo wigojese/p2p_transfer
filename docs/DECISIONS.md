@@ -134,7 +134,17 @@ The user chose to offer both: per-file resume (A) and pieces (B), picked by the 
 | Name | Why |
 |---|---|
 | `blake3`, `bytes` | Block hashes and frames in the engine |
-| Tauri `tray-icon` feature, `tauri-plugin-dialog`, `tauri-plugin-notification` | Tray, Windows file dialog, notifications |
+| Tauri `tray-icon` feature, `tauri-plugin-dialog` | Tray, Windows file dialog |
+| `notify-rust` (already inside Tauri's notification plugin) | Windows notifications. Used directly after the plugin showed nothing in the first Stage 12 test: it ran the call on a background task and dropped the error. Shown from a thread of its own; confirmed visible in the debug build (2026-12-11) |
 | `windows-sys` | Pipe permissions, process check, keep-awake, start-at-sign-in entry |
 | `serde`, `serde_json`, `tokio` (desktop) | The pipe messages and the agent |
 
+### Stage 12: returning recipient
+- Only a native sender can be returned to. The page retries only after the sender answered its `key` with `kept`; the browser sender does not, so a lost connection there ends the transfer as before (it would otherwise wait for ever for a page that cannot answer).
+- `later` (page closing but able to return) is not `bye` (final). Only a page that keeps its place says `later`; the sender then waits as for a drop, and gives up after 7 days.
+- "Keep my place" is the recipient's choice (step 9A option B): pieces of 64 MiB, about twice the space for the file in progress, default on from 256 MiB. Without it a reload still loses that file.
+- A sender that is stopped on purpose (Quit, Cancel) tells the recipient and deletes its state. One that is killed or signed out of resumes at the next start, only once the transfer was approved.
+- Secrets and file paths of a transfer under way are kept in a DPAPI-protected file per transfer, not in the history file and not in a database.
+- A returning page proves it holds the key with HMAC over both certificate fingerprints, so a connection replaces another only after both sides pass; someone with only the link cannot take over.
+- On return the sender re-hashes the earlier blocks of the file it was in. This costs read time but also notices a source file that changed.
+- Network faults for tests are switches inside the apps, read only by debug builds (`PASSAGE_TEST_FAULT` in the app, `PASSAGE_FAULT` in the example sender): no firewall rules or outside tools.

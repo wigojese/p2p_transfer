@@ -16,6 +16,7 @@ export type Status =
   | 'connected'
   | 'sending'
   | 'finishing'
+  | 'away'
   | 'done'
   | 'declined'
   | 'mismatch'
@@ -71,7 +72,7 @@ type Reply =
 
 type Picked = Omit<Item, 'leftOut'> & { leftOut?: number };
 
-export const ACTIVE: Status[] = ['waiting', 'code', 'connected', 'sending', 'finishing'];
+export const ACTIVE: Status[] = ['waiting', 'code', 'connected', 'sending', 'finishing', 'away'];
 
 let snapshot: Snapshot = {
   ready: false,
@@ -169,6 +170,7 @@ const STEP: Partial<Record<Status, SendState['step']>> = {
   connected: 'connected',
   sending: 'transfer',
   finishing: 'transfer',
+  away: 'transfer',
   done: 'done',
 };
 
@@ -177,7 +179,14 @@ export function view(transfer: Transfer): Partial<SendState> {
   const { status } = transfer;
   return {
     step: STEP[status] ?? 'link',
-    mode: status === 'finishing' ? 'finishing' : transfer.paused ? 'paused' : 'moving',
+    mode:
+      status === 'finishing'
+        ? 'finishing'
+        : status === 'away'
+          ? 'lost'
+          : transfer.paused
+            ? 'paused'
+            : 'moving',
     ended: ENDED[status] ?? null,
     askFirst: transfer.askFirst,
     name: transfer.name,

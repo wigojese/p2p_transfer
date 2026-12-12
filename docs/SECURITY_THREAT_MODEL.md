@@ -49,7 +49,7 @@ Standard primitives only: HKDF-SHA-256, AES-256-GCM, HMAC-SHA-256 (WebCrypto in 
 
 **Inside the open channel, before anything about the files.** "Fingerprints" means both DTLS certificate fingerprints of this connection.
 
-- **Returning recipient** (not built; Stage 12): each side proves it holds the recipient key with HMAC over its role, both fingerprints and fresh random values. A new connection replaces a healthy one only after this succeeds.
+- **Returning recipient** (built in Stage 12: after a dropped connection, a reload or closed tab with "Keep my place", and a sender restart; the browser sender cannot be returned to): each side proves it holds the recipient key with HMAC over its role, both fingerprints and fresh random values. A new connection replaces a healthy one only after this succeeds.
 - **New recipient, when approval is on:** commit, then reveal.
   1. Sender sends SHA-256 of a random value `s`.
   2. Recipient sends a random value `r`.
@@ -133,7 +133,7 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | Risk | Mitigation | Status |
 |---|---|---|
 | Interface code reaches the filesystem | No plugin or core permission granted to the page, no filesystem or shell plugin, the page names picked files by number and a path from it is refused | Built; the refusal has no test of its own |
-| Secrets in logs | The agent writes no log; notifications hold no names or links; history holds no link, code, secret or path | History tested (Stage 11); the rest by reading the code |
+| Secrets in logs | The agent writes no log; notifications hold no names or links; history holds no link, code, secret or path. A transfer under way also has a state file (secrets and file paths), protected with Windows DPAPI for this user with an extra fixed value, deleted when the transfer ends; tested that none of the link, key, file name or path is readable in it | Tested (Stage 12); DPAPI protects against other Windows users and other computers, not against malware running as the same user |
 | Link kept by Windows clipboard history or cloud clipboard | Rust writes the clipboard with the exclusion flags | Open (confirm library support) |
 | Local database read by another user | History is in the user profile, holds the picked names but no secrets, and can be cleared | Built. DPAPI: Designed, with resume |
 | Tampered installer or update | Code signing and signed updates (Stage 15; signing costs money) | Open |

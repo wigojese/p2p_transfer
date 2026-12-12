@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use transfer_core::{Command, Event, Options, Route, STUN, collect, start};
+use transfer_core::protocol::{from_base64, to_base64};
+use transfer_core::{Command, Event, Fault, Kept, Options, Route, STUN, collect, start};
 
 #[tokio::main]
 async fn main() {
@@ -39,6 +40,12 @@ async fn main() {
         files: collected.files.into(),
         stun: vec![STUN.into()],
         expires_after: Duration::from_secs(24 * 60 * 60),
+        // A developer tool: tests set conditions here, see `Fault`.
+        fault: Fault::parse(&std::env::var("PASSAGE_FAULT").unwrap_or_default()),
+        // Carries on with a transfer a former run reported with `keep` (the same four values).
+        restore: std::env::var("PASSAGE_RESTORE")
+            .ok()
+            .and_then(|text| restored(&text)),
     });
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut reading = true;
@@ -47,11 +54,22 @@ async fn main() {
             event = events.recv() => {
                 let line = match event {
                     Some(Event::LinkReady(link)) => json!({ "type": "link", "link": link }),
+                    Some(Event::Keep(kept)) => json!({
+                        "type": "keep",
+                        "owner": to_base64(&kept.owner),
+                        "secret": to_base64(&kept.secret),
+                        "key": to_base64(&kept.key),
+                        "list": kept.list,
+                        "paused": kept.paused,
+                    }),
                     Some(Event::RecipientConnected { code }) => {
                         json!({ "type": "connected", "code": code })
                     }
                     Some(Event::RecipientLeft) => json!({ "type": "left" }),
                     Some(Event::ConnectionLost) => json!({ "type": "lost" }),
+                    Some(Event::Away) => json!({ "type": "away" }),
+                    Some(Event::Returned) => json!({ "type": "returned" }),
+                    Some(Event::Resumed) => json!({ "type": "resumed" }),
                     Some(Event::Expired) => json!({ "type": "expired" }),
                     Some(Event::Unreachable) => json!({ "type": "unreachable" }),
                     Some(Event::Route(route)) => {
@@ -94,4 +112,16 @@ async fn main() {
     }
     // Tokio's reader of stdin cannot be cancelled and would otherwise hold the process open.
     std::process::exit(0);
+}
+
+/// `owner secret key list paused`, as printed by a `keep` event, separated by spaces.
+fn restored(text: &str) -> Option<Kept> {
+    let mut parts = text.split(' ');
+    Some(Kept {
+        owner: from_base64(parts.next()?)?,
+        secret: from_base64(parts.next()?)?,
+        key: from_base64(parts.next()?)?,
+        list: parts.next()?.to_string(),
+        paused: parts.next()? == "true",
+    })
 }

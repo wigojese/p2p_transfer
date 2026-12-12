@@ -85,6 +85,7 @@ type Plain = {
     | 'revoked'
     | 'inUse'
     | 'connectionLost'
+    | 'reconnecting'
     | 'connectionRestored'
     | 'diskFull'
     | 'folderLost'
@@ -103,7 +104,14 @@ export type ReceiveEvent =
   | { type: 'folderReady'; folder: NonNullable<ReceiveState['folder']> }
   | { type: 'progress'; bytes: number; saved: number; file: number }
   | { type: 'trouble'; kind: 'disk' | 'folder' | 'corrupt'; file: number }
-  | { type: 'done'; saved: number; skipped: number[] };
+  | { type: 'done'; saved: number; skipped: number[] }
+  /** A transfer this page kept its place in is found: pick up where it left off. */
+  | {
+      type: 'returning';
+      offer: Offer;
+      folder: NonNullable<ReceiveState['folder']>;
+      progress: ReceiveState['progress'];
+    };
 
 export const START: ReceiveState = {
   step: 'paste',
@@ -149,6 +157,16 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
   const reaching = step === 'connecting' || step === 'code';
 
   switch (event.type) {
+    case 'returning':
+      return step === 'open'
+        ? to({
+            step: 'transfer',
+            mode: 'return',
+            offer: event.offer,
+            folder: event.folder,
+            progress: event.progress,
+          })
+        : state;
     case 'linkRead':
       return step === 'paste' ? to({ step: 'open' }) : state;
     case 'unsupported':
@@ -220,8 +238,11 @@ export function receiveReducer(state: ReceiveState, event: ReceiveEvent): Receiv
       return receiving && mode === 'moving' ? to({ mode: 'paused' }) : state;
     case 'resume':
       return receiving && mode === 'paused' ? to({ mode: 'moving' }) : state;
+    case 'reconnecting':
+      // The page is trying again by itself; nothing is lost while it does.
+      return receiving && (mode === 'moving' || mode === 'paused') ? to({ mode: 'lost' }) : state;
     case 'connectionLost':
-      // Picking a live transfer up again is not built yet, so it ends.
+      // The connection ended for good: there is no recipient key to come back with.
       if (
         step === 'connected' ||
         (state.live && (receiving || step === 'review' || step === 'folder'))

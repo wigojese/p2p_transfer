@@ -284,19 +284,33 @@ try {
     assert.equal((await history())[0].status, 'interrupted');
   });
 
-  await test('agent killed mid-transfer: shown as stopped, not dropped', async () => {
+  await test('agent killed mid-transfer: starts again, the page carries on, bytes identical', async () => {
     const page = await openWindow([big]);
-    const to = await receiver(await link(page));
+    const url = await link(page);
+    const to = await receiver(url);
     await accept(to);
     await under(to, 5);
     await closeWindow();
     for (const pid of (await running()).agents) await kill(pid);
     await to
-      .getByRole('heading', { level: 1, name: /^(The sender disconnected|Connection lost)$/ })
+      .getByRole('heading', { level: 1, name: 'Connection interrupted', exact: true })
       .waitFor({ timeout: 30_000 });
+    // What was kept is on disk, and nothing in it can be read without Windows' help.
+    const kept = path.join(data, 'transfers');
+    const [file] = await readdir(kept);
+    assert.ok(file.endsWith('.state'), file);
+    const raw = (await readFile(path.join(kept, file))).toString('latin1');
+    const [, room, secret] = new URL(url).hash.slice(1).split('.');
+    for (const value of [room, secret, 'big.bin', work.replaceAll('\\', '\\\\'), work]) {
+      assert.ok(!raw.includes(value), 'something readable is in the state file');
+    }
     const again = await openWindow();
-    await press(again, 'Transfers');
-    await again.getByText('Stopped when Passage closed').waitFor();
+    await press(again, 'Transfers (1)');
+    await again.getByText('Waiting for them to come back').waitFor();
+    await title(to, 'Saved to “in”', 240_000);
+    assert.equal((await saved(to))['big.bin'], await hashes(big), 'different bytes');
+    await again.getByText('Saved on their computer').waitFor();
+    assert.deepEqual(await readdir(kept), [], 'the state file was not deleted');
   });
 
   await test('background sending turned off: closing asks, then stops everything', async () => {

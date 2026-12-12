@@ -1,19 +1,26 @@
 //! The Passage Agent: owns every transfer, the history and the settings, and lives
 //! apart from the window (BACKGROUND_AGENT.md). One task holds all the state.
-//! Resuming after the agent stops is Stage 12; until then such a transfer is kept in the
-//! history as interrupted. No secret, link or file path is written to disk.
+//! An approved transfer that was under way when the agent stopped without being asked to
+//! (crash, kill, sign-out) is carried on at the next start, once the recipient comes back.
+//! What that needs, including secrets and file paths, is written only in a file that Windows
+//! protects for this user (DPAPI), one per transfer, and deleted when the transfer ends.
+//! The history file holds no link, code, secret or path.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 use tokio::time::{Instant, interval};
 use transfer_core::protocol::{random, to_base64};
-use transfer_core::{Collected, Command, Event, Options, Route, STUN, collect, start};
+use transfer_core::{
+    Collected, Command, Event, Fault, Kept, Options, Route, STUN, Source, collect, start,
+};
 
 use crate::ipc::{self, Item, Reply, Request, Settings, Status, Transfer};
 use crate::win;
@@ -59,6 +66,8 @@ struct Agent {
     settings: Settings,
     paused_all: bool,
     windows: usize,
+    /// What each running transfer offers, kept to write its state file.
+    offers: HashMap<String, (String, Arc<[Source]>)>,
     inbox: UnboundedSender<Input>,
     notices: UnboundedSender<Notice>,
     state: watch::Sender<Vec<u8>>,
@@ -86,6 +95,7 @@ pub async fn run(
             .unwrap_or_default(),
         config,
         engines: HashMap::new(),
+        offers: HashMap::new(),
         paused_all: false,
         windows: 0,
         inbox: inbox.clone(),
@@ -95,6 +105,7 @@ pub async fn run(
         unsaved: true,
         quit: false,
     };
+    agent.restore();
     let listening = tokio::spawn(listen(
         agent.config.pipe.clone(),
         sid,
@@ -144,6 +155,10 @@ pub async fn run(
         if transfer.status.active() {
             transfer.status = Status::Interrupted;
         }
+    }
+    // Asked to stop: those recipients were told, so nothing is kept to carry on with.
+    for id in agent.engines.keys() {
+        agent.forget_state(id);
     }
     agent.save();
     agent.publish();
@@ -229,6 +244,50 @@ async fn serve(
     }
     writing.abort();
     let _ = inbox.send(Input::Closed);
+}
+
+/// What a restart needs of one transfer. Protected as a whole before it is written.
+#[derive(Serialize, Deserialize)]
+struct StateFile {
+    name: String,
+    owner: String,
+    secret: String,
+    key: String,
+    list: String,
+    paused: bool,
+    files: Vec<StoredFile>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredFile {
+    segments: Vec<String>,
+    path: PathBuf,
+    size: u64,
+    modified: i64,
+}
+
+impl StateFile {
+    fn into_parts(self) -> Option<(String, Vec<Source>, Kept)> {
+        use transfer_core::protocol::from_base64;
+        let kept = Kept {
+            owner: from_base64(&self.owner)?,
+            secret: from_base64(&self.secret)?,
+            key: from_base64(&self.key)?,
+            list: self.list,
+            paused: self.paused,
+        };
+        let files = self
+            .files
+            .into_iter()
+            .map(|file| Source {
+                segments: file.segments,
+                path: file.path,
+                size: file.size,
+                modified: file.modified,
+            })
+            .collect();
+        Some((self.name, files, kept))
+    }
 }
 
 fn now() -> u64 {
@@ -338,6 +397,9 @@ impl Agent {
                 transfer.link.clear();
                 transfer.paused = false;
             }
+        }
+        if !status.active() {
+            self.forget_state(id);
         }
         self.changed = true;
         self.save();
@@ -497,26 +559,8 @@ impl Agent {
         };
         let name: String = name.trim().chars().take(30).collect();
         let items = items_of(&found, &paths);
-        let signal = format!("{}/signal", self.config.site.replacen("http", "ws", 1));
-        let (commands, mut events) = start(Options {
-            signal_url: signal,
-            site: self.config.site.clone(),
-            ask_first,
-            stun: vec![STUN.into()],
-            expires_after: EXPIRES_AFTER,
-            name: name.clone(),
-            files: found.files.clone().into(),
-        });
         let id = to_base64(&random::<16>());
-        let inbox = self.inbox.clone();
-        let of = id.clone();
-        tokio::spawn(async move {
-            while let Some(event) = events.recv().await {
-                let _ = inbox.send(Input::Engine(of.clone(), Some(event)));
-            }
-            let _ = inbox.send(Input::Engine(of, None));
-        });
-        self.engines.insert(id.clone(), commands);
+        self.spawn(&id, &name, ask_first, found.files.clone().into(), None);
         self.transfers.insert(
             0,
             Transfer {
@@ -552,6 +596,132 @@ impl Agent {
         self.save();
     }
 
+    /// Starts the engine for one transfer: new, or restored from what it kept.
+    fn spawn(
+        &mut self,
+        id: &str,
+        name: &str,
+        ask_first: bool,
+        files: Arc<[Source]>,
+        restore: Option<Kept>,
+    ) {
+        let signal = format!("{}/signal", self.config.site.replacen("http", "ws", 1));
+        let (commands, mut events) = start(Options {
+            signal_url: signal,
+            site: self.config.site.clone(),
+            ask_first,
+            stun: vec![STUN.into()],
+            expires_after: EXPIRES_AFTER,
+            name: name.to_string(),
+            files: files.clone(),
+            fault: crate::test_setting("PASSAGE_TEST_FAULT")
+                .map(|text| Fault::parse(&text))
+                .unwrap_or_default(),
+            restore,
+        });
+        let inbox = self.inbox.clone();
+        let of = id.to_string();
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                let _ = inbox.send(Input::Engine(of.clone(), Some(event)));
+            }
+            let _ = inbox.send(Input::Engine(of, None));
+        });
+        self.engines.insert(id.to_string(), commands);
+        self.offers
+            .insert(id.to_string(), (name.to_string(), files));
+    }
+
+    fn state_file(&self, id: &str) -> PathBuf {
+        // The id is base64url, so it is a safe file name.
+        self.config
+            .data
+            .join("transfers")
+            .join(format!("{id}.state"))
+    }
+
+    /// Writes what is needed to carry on after a restart, protected for this user and
+    /// written beside and renamed, so a crash leaves the old file whole.
+    fn write_state(&self, id: &str, kept: &Kept) {
+        let Some((name, files)) = self.offers.get(id) else {
+            return;
+        };
+        let state = StateFile {
+            name: name.clone(),
+            owner: to_base64(&kept.owner),
+            secret: to_base64(&kept.secret),
+            key: to_base64(&kept.key),
+            list: kept.list.clone(),
+            paused: kept.paused,
+            files: files
+                .iter()
+                .map(|source| StoredFile {
+                    segments: source.segments.clone(),
+                    path: source.path.clone(),
+                    size: source.size,
+                    modified: source.modified,
+                })
+                .collect(),
+        };
+        let written = serde_json::to_vec(&state)
+            .map_err(io::Error::from)
+            .and_then(|bytes| win::protect(&bytes))
+            .and_then(|bytes| {
+                let file = self.state_file(id);
+                if let Some(folder) = file.parent() {
+                    fs::create_dir_all(folder)?;
+                }
+                let beside = file.with_extension("new");
+                fs::write(&beside, bytes)?;
+                fs::rename(beside, file)
+            });
+        if let Err(error) = written {
+            eprintln!("could not keep transfer state: {error}");
+        }
+    }
+
+    fn forget_state(&self, id: &str) {
+        let _ = fs::remove_file(self.state_file(id));
+    }
+
+    /// Carries on with the transfers whose state was kept. Anything unreadable (another
+    /// user, a damaged file, a transfer the history no longer knows) is deleted.
+    fn restore(&mut self) {
+        let Ok(entries) = fs::read_dir(self.config.data.join("transfers")) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(id) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".state"))
+                .map(str::to_string)
+            else {
+                let _ = fs::remove_file(&path);
+                continue;
+            };
+            let restored = fs::read(&path)
+                .ok()
+                .and_then(|bytes| win::unprotect(&bytes).ok())
+                .and_then(|bytes| serde_json::from_slice::<StateFile>(&bytes).ok())
+                .and_then(|state| state.into_parts());
+            let known = self
+                .transfers
+                .iter()
+                .any(|t| t.id == id && t.status == Status::Interrupted);
+            let (Some((name, files, kept)), true) = (restored, known) else {
+                let _ = fs::remove_file(&path);
+                continue;
+            };
+            if let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) {
+                transfer.status = Status::Away;
+                transfer.paused = false;
+            }
+            self.spawn(&id, &name, false, files.into(), Some(kept));
+        }
+    }
+
     fn notice(&self, body: &'static str) {
         let _ = self.notices.send(Notice { body });
     }
@@ -564,12 +734,17 @@ impl Agent {
         if !status.active() {
             return;
         }
+        if let Event::Keep(kept) = &event {
+            self.write_state(id, kept);
+            return;
+        }
         let paused_all = self.paused_all;
         let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) else {
             return;
         };
         self.changed = true;
         match event {
+            Event::Keep(_) => {}
             Event::LinkReady(link) => transfer.link = link,
             Event::RecipientConnected { code: Some(code) } => {
                 transfer.code = code;
@@ -590,6 +765,15 @@ impl Agent {
                 self.set(id, Status::Lost);
                 self.command(id, Command::End);
                 self.notice("A connection dropped and that transfer stopped.");
+            }
+            Event::Away => self.set(id, Status::Away),
+            Event::Returned => self.set(id, Status::Connected),
+            Event::Resumed => {
+                let paused = paused_all || transfer.paused;
+                self.set(id, Status::Sending);
+                if paused {
+                    self.pause(id, true);
+                }
             }
             Event::Expired => self.set(id, Status::Expired),
             Event::Unreachable => {

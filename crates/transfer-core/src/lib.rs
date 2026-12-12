@@ -5,8 +5,8 @@ mod files;
 pub mod protocol;
 mod sender;
 
-pub use files::{Collected, MAX_FILES, Source, collect, fingerprint};
-pub use sender::{Command, Event, Options, Route, STUN, start};
+pub use files::{Collected, Fault, MAX_FILES, Source, collect, fingerprint};
+pub use sender::{Command, Event, Kept, Options, Route, STUN, start};
 
 /// Version of the wire protocol between sender and recipient.
 pub const PROTOCOL_VERSION: u8 = 1;

@@ -8,6 +8,9 @@ import {
   fingerprintOf,
   formatLink,
   parseLink,
+  proof,
+  proofMatches,
+  recipientKey,
   roomFor,
   sealer,
   shortCode,
@@ -18,6 +21,73 @@ const v = JSON.parse(
   readFileSync(new URL('../../../test-vectors/signaling-v1.json', import.meta.url), 'utf8'),
 );
 const invitation = { room: v.room, secret: v.secret };
+
+describe('returning recipient proof', () => {
+  const args = async (role: 'recipient' | 'sender') =>
+    [
+      await recipientKey(fromBase64(v.recipientKey)),
+      role,
+      fromBase64(v.senderFingerprint),
+      fromBase64(v.recipientFingerprint),
+      fromBase64(v.challenge),
+      fromBase64(v.proofRandom),
+    ] as const;
+
+  it('matches the shared vectors, one proof for each direction', async () => {
+    expect(await proof(...(await args('recipient')))).toBe(v.recipientProof);
+    expect(await proof(...(await args('sender')))).toBe(v.senderProof);
+    expect(v.recipientProof).not.toBe(v.senderProof);
+  });
+
+  it('verifies a proof, and only for the right role', async () => {
+    const [key, , sender, recipient, n, r] = await args('recipient');
+    expect(await proofMatches(key, 'recipient', sender, recipient, n, r, v.recipientProof)).toBe(
+      true,
+    );
+    expect(await proofMatches(key, 'sender', sender, recipient, n, r, v.senderProof)).toBe(true);
+    expect(await proofMatches(key, 'sender', sender, recipient, n, r, v.recipientProof)).toBe(
+      false,
+    );
+    expect(await proofMatches(key, 'recipient', sender, recipient, n, r, 'not a proof!')).toBe(
+      false,
+    );
+  });
+
+  it('changes with any input', async () => {
+    const [key, role, sender, recipient, n, r] = await args('recipient');
+    const flipped = (bytes: Uint8Array) => Uint8Array.from(bytes, (b, i) => (i ? b : b ^ 1));
+    const same = await proof(key, role, sender, recipient, n, r);
+    expect(await proof(key, role, flipped(sender), recipient, n, r)).not.toBe(same);
+    expect(await proof(key, role, sender, flipped(recipient), n, r)).not.toBe(same);
+    expect(await proof(key, role, sender, recipient, flipped(n), r)).not.toBe(same);
+    expect(await proof(key, role, sender, recipient, n, flipped(r))).not.toBe(same);
+  });
+
+  it('reads the new messages and refuses malformed ones', () => {
+    const b32 = 'A'.repeat(43);
+    const id = 'A'.repeat(22);
+    for (const good of [
+      { t: 'key', k: b32 },
+      { t: 'challenge', n: b32 },
+      { t: 'proof', r: b32, mac: b32 },
+      { t: 'verified', mac: b32 },
+      { t: 'kept' },
+      { t: 'later' },
+      { t: 'rejoin', id, file: 3, offset: 1 << 20, epoch: 2 },
+    ]) {
+      expect(asControl(JSON.stringify(good))).toEqual(good);
+    }
+    for (const bad of [
+      { t: 'key', k: 'short' },
+      { t: 'proof', r: b32 },
+      { t: 'rejoin', id: 'short', file: 0, offset: 0, epoch: 0 },
+      { t: 'rejoin', id, file: -1, offset: 0, epoch: 0 },
+      { t: 'rejoin', id, file: 0, offset: 1.5, epoch: 0 },
+    ]) {
+      expect(asControl(JSON.stringify(bad))).toBeNull();
+    }
+  });
+});
 
 describe('shared test vectors', () => {
   it('derives the room from the owner token and reads the link', async () => {

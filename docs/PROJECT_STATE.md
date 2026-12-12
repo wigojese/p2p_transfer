@@ -1,8 +1,8 @@
 # Project state
 
-Updated 2026-12-11. Check the code and files before trusting this.
+Updated 2026-12-12. Check the code and files before trusting this.
 
-**Current stage:** 11 (Windows app), built and reported; waiting for approval.
+**Current stage:** 13 (additional transfer modes), about to start. Stage 12 was approved by the user on 2026-12-12 ("continue with the next stage"); it is complete but **not committed**: the user has not yet said to commit and push it.
 
 | Stage | Status |
 |---|---|
@@ -18,14 +18,27 @@ Updated 2026-12-11. Check the code and files before trusting this.
 | 9 Signaling and connection | Approved |
 | 9A Background agent research | Approved |
 | 10 Browser transfer engine | Approved |
-| 11 Windows app | Awaiting approval |
+| 11 Windows app | Approved |
+| 12 Large files and resume | Approved 2026-12-12, not yet committed |
+| 13 Additional transfer modes | Scope being decided |
 | All others | Not started |
 
 **Implementation:** the website transfers files and folders between two browsers (installed Chrome and Edge, one computer): 4 GiB tested into the browser's private storage, 1 GiB into a real folder. The Windows app sends to a browser, keeps going with its window closed, and lists past transfers (debug build, one computer, native 1 GiB). A dropped connection, a quit or a restart ends the transfer. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** the user reviews Stage 11. Not committed. Stage 12 (reconnect, recipient key, resume, "continue later") needs approval.
+**Next action:** Stage 13: agree the scope with the user (browser to browser exists already; desktop to desktop, LAN-only, nearby discovery, trusted devices are new), then build.
 
-**Unchecked in the Windows app:** start at sign-in, that a notification appears, stay awake, drag and drop, the Windows file dialog, release build behaviour, another Windows account.
+**Stage 12 plan (decided 2026-12-11; scope: desktop sender to browser receiver, the browser sender gets no reconnect):**
+1. Recipient key and proof. Control messages `key {k}` (recipient to sender after `approved`), `challenge {n}` (sender, on every new connection once it holds a key), `proof {r, mac}`, `verified {mac}`, then `resume {id, file, offset, epoch}`. MAC = HMAC-SHA256(key, label, both DTLS fingerprints, n, r), one label per direction. Shared vectors in `test-vectors/`.
+2. Reconnect with both sides running: the sender keeps its signaling registration after approval, accepts a new `hello` once it holds a key, replaces the holder only after a valid proof, reuses the manifest id, restarts the pump at the resume point (re-hashing the earlier part of that file so the fingerprint matches; also detects a changed source). The receiver reconnects by itself and resumes from its last verified block.
+3. Recipient returns after a reload or closed tab: state in IndexedDB (id, manifest, key, folder handle, saved files, block hashes). Pieces choice for files over 4 GiB; warning before closing.
+4. Sender restart: per-transfer state file written beside and renamed over, secrets protected with Windows DPAPI, deleted on completion, revocation or 7 days idle. Updates the privacy text and threat model.
+5. Test-only fault switches (debug builds only, through `test_setting`, covered by the rules test): drop the connection, limit bandwidth, add latency, corrupt a block. Then the size ladder: real files up to about 10 GB; larger sizes only with a sparse source and a recipient that verifies and discards, labelled as such.
+User decisions: no virtual disk, no firewall rules or tools, no computer restart test; drive disconnection, low disk space and restart are reported as not tested.
+**Stage 12 result (2026-12-12):** all five steps done. Recipient key and proof; reconnect after a drop (both sides running); a page that keeps its place (option B pieces, `later` message, IndexedDB `passage-kept`) carries on after reload or closed tab, and "Stop here" cleans up; the desktop agent carries on after being killed (DPAPI-protected state file, deleted when the transfer ends; a deliberate Quit still tells the recipient and deletes it); test-only fault switches. Also fixed: the signaling server closed a registered sender's socket after 10 s (role was read before `register` finished), which caused the 15 s handshake failures; Pause and Cancel now stay in view in a short window. Not tested, by the user's decision: files over 10 GB, drive disconnection, low disk, computer restart. Size ladder: 1 GiB random (16 to 18 MB/s, sender 80% of one core, 18 MiB), 10 GiB of zeros (18.9 MB/s, sender 20 MiB, byte-checked); 10 GiB random failed three times at the handshake before the server fix and has not been rerun. Latest runs: unit 89, rust all, native 28/28, connect 14/14, browser-sender transfer 12/12, desktop 9/10 in one full run (window-killed case timed out once at a 30 s wait, passed alone twice, cause not found). Known: the desktop sender's `Quit` is final by design; a link nobody used yet is not kept across a restart; permission loss and a changed destination folder after a return are untested.
+
+**Windows app, tested after approval (2026-12-11):** turning start at sign-in on writes the per-user "Passage Agent" entry, an agent started from that entry stayed up past the 30 s idle limit, and turning it off removed the entry. The "files are saved" notification did not appear at first (the Tauri notification plugin discarded the error); after calling the notification library directly from a thread of its own, the user saw it appear (debug build, run from the project folder, shown under PowerShell's name; an installed app gets its own name in Stage 15).
+
+**Unchecked in the Windows app:** stay awake, drag and drop, the Windows file dialog, release build behaviour, another Windows account.
 
 **New requirement (2026-12-11):** persistent background agent, [BACKGROUND_AGENT.md](BACKGROUND_AGENT.md). It conflicts with per-file browser resume. Step 9A before Stage 10 is approved.
 

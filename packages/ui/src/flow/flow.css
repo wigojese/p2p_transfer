@@ -102,6 +102,16 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+/* Pause and Cancel stay reachable in a short window, over what scrolls beneath. */
+.flow-actions[data-stay] {
+  position: sticky;
+  align-self: stretch;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--space-3) 0;
+  background: var(--panel);
+}
 .flow-text-button {
   min-height: 44px;
   padding: 0 var(--space-2);

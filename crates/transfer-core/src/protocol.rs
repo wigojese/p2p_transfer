@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::rand::{SecureRandom, SystemRandom};
-use ring::{aead, digest, hkdf};
+use ring::{aead, digest, hkdf, hmac};
 use serde::{Deserialize, Serialize};
 
 use crate::PROTOCOL_VERSION;
@@ -46,6 +46,11 @@ impl Invitation {
             owner: random(),
             secret: random(),
         }
+    }
+
+    /// An invitation that was kept, to carry on with it.
+    pub fn from_parts(owner: [u8; 32], secret: [u8; 16]) -> Self {
+        Self { owner, secret }
     }
 
     pub fn room(&self) -> [u8; 16] {
@@ -188,6 +193,62 @@ pub fn fingerprint_of(sdp: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// Which side a proof is from; each has its own label, so one cannot be sent back as the other.
+#[derive(Clone, Copy)]
+pub enum Role {
+    Recipient,
+    Sender,
+}
+
+fn proof_input(
+    role: Role,
+    sender_fingerprint: &[u8; 32],
+    recipient_fingerprint: &[u8; 32],
+    n: &[u8; 32],
+    r: &[u8; 32],
+) -> Vec<u8> {
+    let label: &[u8] = match role {
+        Role::Recipient => b"passage/1 proof recipient",
+        Role::Sender => b"passage/1 proof sender",
+    };
+    [label, sender_fingerprint, recipient_fingerprint, n, r].concat()
+}
+
+/// HMAC-SHA256 with the recipient key over the label, both fingerprints, the sender's fresh
+/// value `n` and the recipient's `r`. The same inputs on the other side give the same proof.
+pub fn proof(
+    key: &[u8; 32],
+    role: Role,
+    sender_fingerprint: &[u8; 32],
+    recipient_fingerprint: &[u8; 32],
+    n: &[u8; 32],
+    r: &[u8; 32],
+) -> [u8; 32] {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let tag = hmac::sign(
+        &key,
+        &proof_input(role, sender_fingerprint, recipient_fingerprint, n, r),
+    );
+    let mut out = [0; 32];
+    out.copy_from_slice(tag.as_ref());
+    out
+}
+
+/// Whether `mac` is the proof for these inputs. Takes the same time wherever it differs.
+pub fn proof_matches(
+    key: &[u8; 32],
+    role: Role,
+    sender_fingerprint: &[u8; 32],
+    recipient_fingerprint: &[u8; 32],
+    n: &[u8; 32],
+    r: &[u8; 32],
+    mac: &[u8; 32],
+) -> bool {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let input = proof_input(role, sender_fingerprint, recipient_fingerprint, n, r);
+    hmac::verify(&key, &input, mac).is_ok()
+}
+
 pub fn commitment(sender_random: &[u8; 32]) -> String {
     to_base64(&sha256(&[sender_random]))
 }
@@ -261,18 +322,62 @@ pub enum Setup {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Control {
-    Commit { hash: String },
-    Random { r: String },
-    Reveal { s: String },
+    Commit {
+        hash: String,
+    },
+    Random {
+        r: String,
+    },
+    Reveal {
+        s: String,
+    },
     Approved,
+    /// After approval: the recipient's key, and on every later connection the proof of it.
+    Key {
+        k: String,
+    },
+    /// The sender holds the key and will know this recipient again.
+    Kept,
+    /// From a page that is closing but keeps what it needs to come back.
+    Later,
+    Challenge {
+        n: String,
+    },
+    Proof {
+        r: String,
+        mac: String,
+    },
+    Verified {
+        mac: String,
+    },
+    /// From a returning recipient: everything before this file is saved; carry on here.
+    Rejoin {
+        id: String,
+        file: u64,
+        offset: u64,
+        epoch: u64,
+    },
     Ping,
-    Bye { reason: Reason },
+    Bye {
+        reason: Reason,
+    },
     // The list of files is the one long message; only the sender writes it (files.rs).
     Accept,
-    Ack { at: u64, epoch: u64 },
-    From { file: u64, offset: u64, epoch: u64 },
-    Saved { file: u64 },
-    Done { saved: u64 },
+    Ack {
+        at: u64,
+        epoch: u64,
+    },
+    From {
+        file: u64,
+        offset: u64,
+        epoch: u64,
+    },
+    Saved {
+        file: u64,
+    },
+    Done {
+        saved: u64,
+    },
     Pause,
     Resume,
     Cancel,
@@ -310,6 +415,11 @@ pub fn parse_control(data: &[u8]) -> Option<Control> {
         Control::Commit { hash } => value(hash),
         Control::Random { r } => value(r),
         Control::Reveal { s } => value(s),
+        Control::Key { k } => value(k),
+        Control::Challenge { n } => value(n),
+        Control::Proof { r, mac } => value(r) && value(mac),
+        Control::Verified { mac } => value(mac),
+        Control::Rejoin { id, .. } => from_base64::<16>(id).is_some(),
         _ => true,
     };
     ok.then_some(message)

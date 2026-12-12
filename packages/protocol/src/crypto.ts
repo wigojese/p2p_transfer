@@ -107,6 +107,56 @@ export function fingerprintOf(sdp: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from({ length: 32 }, (_, i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16));
 }
 
+/**
+ * Proof that a connection belongs to the recipient who was approved, and that the sender
+ * is the one that approved them. `n` is the sender's fresh random value, `r` the recipient's;
+ * each direction has its own label, so one proof cannot be sent back as the other.
+ */
+export async function proof(
+  key: CryptoKey,
+  role: 'recipient' | 'sender',
+  senderFingerprint: Uint8Array,
+  recipientFingerprint: Uint8Array,
+  n: Uint8Array,
+  r: Uint8Array,
+): Promise<string> {
+  const data = join(text(`passage/1 proof ${role}`), senderFingerprint, recipientFingerprint, n, r);
+  return toBase64(new Uint8Array(await crypto.subtle.sign('HMAC', key, data)));
+}
+
+/** Whether `mac` is the proof for these inputs, compared by the browser's own verifier. */
+export async function proofMatches(
+  key: CryptoKey,
+  role: 'recipient' | 'sender',
+  senderFingerprint: Uint8Array,
+  recipientFingerprint: Uint8Array,
+  n: Uint8Array,
+  r: Uint8Array,
+  mac: string,
+): Promise<boolean> {
+  try {
+    const data = join(
+      text(`passage/1 proof ${role}`),
+      senderFingerprint,
+      recipientFingerprint,
+      n,
+      r,
+    );
+    return await crypto.subtle.verify('HMAC', key, fromBase64(mac), data);
+  } catch {
+    return false;
+  }
+}
+
+/** A new recipient key: the bytes to give the sender once, and a key that cannot be read back. */
+export async function newRecipientKey(): Promise<{ raw: Uint8Array<ArrayBuffer>; key: CryptoKey }> {
+  const raw = random(32);
+  return { raw, key: await recipientKey(raw) };
+}
+
+export const recipientKey = (raw: Uint8Array<ArrayBuffer>) =>
+  crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+
 export const commitment = async (senderRandom: Uint8Array) => toBase64(await sha256(senderRandom));
 
 /** The six digits both people compare. */

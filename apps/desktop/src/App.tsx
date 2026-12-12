@@ -12,6 +12,7 @@ const WORDS: Record<Transfer['status'], string> = {
   connected: 'They are looking at the list',
   sending: 'Sending',
   finishing: 'They are saving it',
+  away: 'Waiting for them to come back',
   done: 'Saved on their computer',
   declined: 'They declined',
   mismatch: 'Codes did not match',
@@ -84,6 +85,9 @@ function List({ open }: { open: (id: string) => void }) {
       </div>
       <p className="muted">
         History is kept on this computer only: names, sizes and how it ended. No links or contents.
+        While a transfer is under way, what it needs to carry on after a restart, such as where the
+        files are, is also kept, protected for your Windows account, and deleted when the transfer
+        ends.
       </p>
     </section>
   );

@@ -16,7 +16,7 @@ use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use transfer_core::collect;
 
-use crate::ipc::{self, Reply, Request, Status};
+use crate::ipc::{self, Reply, Request};
 use crate::win;
 
 #[derive(Default)]
@@ -156,16 +156,7 @@ async fn connect(app: AppHandle, page: Channel<Value>) -> Result<(), String> {
                 ..
             } = &reply
             {
-                let sending = transfers.iter().any(|t| {
-                    matches!(
-                        t.status,
-                        Status::Waiting
-                            | Status::Code
-                            | Status::Connected
-                            | Status::Sending
-                            | Status::Finishing
-                    )
-                });
+                let sending = transfers.iter().any(|t| t.status.active());
                 let shared = app.state::<Mutex<Shared>>();
                 shared.lock().expect("not poisoned").closing_stops =
                     sending && !settings.continue_on_close;

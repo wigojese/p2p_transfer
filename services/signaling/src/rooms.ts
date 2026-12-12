@@ -128,8 +128,10 @@ export function createHub(
       let queue: Promise<unknown> = Promise.resolve();
       return {
         role: () => peer.role,
+        /** Settles once this message has been dealt with, so the role is then known. */
         message(text: string) {
           queue = queue.then(() => handle(peer, text)).catch(() => fail(peer, 'bad'));
+          return queue;
         },
         closed: () => leave(peer),
       };

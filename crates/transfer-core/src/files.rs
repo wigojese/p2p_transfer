@@ -252,13 +252,65 @@ async fn read(
     .flatten()
 }
 
+/// Ways to make a test hard, never set in a release build (the desktop app reads them only
+/// in a debug build, and the example program is a developer tool). Everything is off by
+/// default. Text form: `drop=100,300;rate=2000000;delay=50;corrupt=5`.
+#[derive(Debug, Clone, Default)]
+pub struct Fault {
+    /// Close the connection abruptly once the recipient has written this many MiB; each
+    /// value once, in order.
+    pub drop_at: Vec<u64>,
+    /// Send no faster than this many bytes a second.
+    pub rate: Option<u64>,
+    /// Wait this long before every block.
+    pub delay: Duration,
+    /// Damage the data of this block (counted from 0 across all files) the first time it is
+    /// sent; the hash is of the true block, so the recipient must notice.
+    pub corrupt_block: Option<u64>,
+}
+
+impl Fault {
+    pub fn parse(text: &str) -> Fault {
+        let mut fault = Fault::default();
+        for part in text.split(';') {
+            let Some((name, value)) = part.split_once('=') else {
+                continue;
+            };
+            let number = |text: &str| text.trim().parse::<u64>().ok();
+            match name.trim() {
+                "drop" => fault.drop_at = value.split(',').filter_map(number).collect(),
+                "rate" => fault.rate = number(value).filter(|rate| *rate > 0),
+                "delay" => fault.delay = Duration::from_millis(number(value).unwrap_or(0)),
+                "corrupt" => fault.corrupt_block = number(value),
+                _ => {}
+            }
+        }
+        fault.drop_at.sort_unstable();
+        fault
+    }
+}
+
+/// Where sending begins: the start of everything, or the place a returning recipient
+/// has reached. Everything before `file` is saved there; inside `file`, everything before
+/// `offset`, which is on a block boundary or the end of the file.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Start {
+    pub file: usize,
+    pub offset: u64,
+    pub epoch: u64,
+}
+
 /// Sends the files until the recipient says it is done, or either end of the channels
-/// is dropped. Holds one block at a time.
+/// is dropped. Holds one block at a time. From a place other than the start, the blocks
+/// of that file before it are read again first, but not sent: the file's fingerprint
+/// needs their hashes, and a file that changed meanwhile is found out here.
 pub(crate) async fn pump(
     sources: Arc<[Source]>,
     mut inbox: UnboundedReceiver<ToPump>,
     frames: Sender<BytesMut>,
     report: impl Fn(Report) + Send,
+    start: Start,
+    mut fault: Fault,
 ) {
     // Where each file starts, counting all files as one run of bytes.
     let mut starts = vec![0];
@@ -269,8 +321,12 @@ pub(crate) async fn pump(
     let total = starts[count];
     let mut hashes: Vec<Vec<[u8; 32]>> = vec![Vec::new(); count];
 
-    let (mut file, mut offset, mut epoch) = (0, 0, 0);
-    let (mut written, mut settled, mut saved) = (0u64, 0, 0);
+    let (mut file, mut offset, mut epoch) = (start.file, start.offset, start.epoch);
+    let (mut written, mut settled, mut saved) =
+        (starts[start.file] + start.offset, start.file, start.file);
+    // Blocks of `start.file` still to be read for their hashes only.
+    let mut catching_up = start.offset;
+    let mut blocks_sent = 0u64;
     let (mut paused, mut announced) = (false, false);
     let mut open = None;
     let mut told = Instant::now();
@@ -309,6 +365,7 @@ pub(crate) async fn pump(
                         continue;
                     }
                     (epoch, file, offset) = (next, to, at);
+                    catching_up = 0;
                     settled = to;
                     written = starts[to] + at;
                     open = None;
@@ -360,6 +417,28 @@ pub(crate) async fn pump(
         }
 
         let source = &sources[file];
+        let known = hashes[file].len() as u64 * BLOCK;
+        if catching_up > 0 && file == start.file && known < catching_up {
+            let length = BLOCK.min(source.size - known) as usize;
+            if let Some((still_open, block)) =
+                read(sources.clone(), open.take(), file, known, length).await
+            {
+                open = Some(still_open);
+                hashes[file].push(blake3::hash(&block).into());
+                continue;
+            }
+            // Gone, locked or changed while the connection was down: left out, as ever.
+            if frames
+                .send(frame(GONE, epoch, file, offset, &[]))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            report(Report::Unreadable { file });
+            (file, offset, catching_up) = (file + 1, 0, 0);
+            continue;
+        }
         if offset == source.size {
             // An empty file has no block, so it is checked here.
             if source.size == 0
@@ -386,6 +465,9 @@ pub(crate) async fn pump(
             continue;
         }
 
+        if !fault.delay.is_zero() {
+            tokio::time::sleep(fault.delay).await;
+        }
         let length = BLOCK.min(source.size - offset) as usize;
         let Some((still_open, block)) =
             read(sources.clone(), open.take(), file, offset, length).await
@@ -403,8 +485,14 @@ pub(crate) async fn pump(
         };
         open = Some(still_open);
         let hash: [u8; 32] = blake3::hash(&block).into();
+        let mut sent = block;
+        if fault.corrupt_block == Some(blocks_sent) {
+            fault.corrupt_block = None;
+            sent[0] ^= 0xff;
+        }
+        blocks_sent += 1;
         let mut at = offset;
-        for part in block.chunks(FRAME - HEADER) {
+        for part in sent.chunks(FRAME - HEADER) {
             if frames
                 .send(frame(DATA, epoch, file, at, part))
                 .await
@@ -425,5 +513,8 @@ pub(crate) async fn pump(
             return;
         }
         offset += length as u64;
+        if let Some(rate) = fault.rate {
+            tokio::time::sleep(Duration::from_secs_f64(length as f64 / rate as f64)).await;
+        }
     }
 }
