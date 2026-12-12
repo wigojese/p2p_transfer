@@ -17,6 +17,26 @@ pub enum Request {
         paths: Vec<PathBuf>,
         name: String,
         ask_first: bool,
+        /// On this network only: no server, no internet, found by nearby devices.
+        #[serde(default)]
+        lan: bool,
+    },
+    /// Receive with a private link someone sent.
+    Receive {
+        link: String,
+    },
+    /// Start or stop looking for devices nearby that are sending. Only while a screen needs it.
+    Nearby {
+        on: bool,
+    },
+    /// Receive from one of those found.
+    Join {
+        nearby: String,
+    },
+    /// Save what is offered into this folder. Only from the window, which got it from the person.
+    Accept {
+        id: String,
+        folder: PathBuf,
     },
     Approve {
         id: String,
@@ -55,6 +75,8 @@ pub enum Reply {
         transfers: Vec<Transfer>,
         settings: Settings,
         paused_all: bool,
+        #[serde(default)]
+        nearby: Vec<Near>,
     },
     Created {
         id: String,
@@ -62,6 +84,13 @@ pub enum Reply {
     Failed {
         what: String,
     },
+}
+
+/// A device nearby that is waiting to send. Nothing about the person is announced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Near {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -160,6 +189,18 @@ pub struct Transfer {
     /// Windows system files and links found in folders and not sent.
     pub system: usize,
     pub links: usize,
+    /// True when this computer is the one receiving.
+    #[serde(default)]
+    pub receiving: bool,
+    /// On this network only.
+    #[serde(default)]
+    pub lan: bool,
+    /// Receiving nearby: the person said the code matches.
+    #[serde(default)]
+    pub confirmed: bool,
+    /// Why it ended, when "how it ended" alone does not say.
+    #[serde(default)]
+    pub note: String,
 }
 
 pub async fn write<T: Serialize>(

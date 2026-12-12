@@ -6,10 +6,12 @@
 // are ever ended. Start-at-sign-in is not touched.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
@@ -59,6 +61,8 @@ async function until(check, what, timeout = 30_000) {
 
 let data;
 let app;
+/** Where "Choose where to save" will answer: the Windows dialog cannot be driven. */
+let place = '';
 
 /** Starts the window and returns its page. `pick` is what "Choose files" will return. */
 async function openWindow(pick = []) {
@@ -68,6 +72,7 @@ async function openWindow(pick = []) {
       PASSAGE_DATA: data,
       PASSAGE_SITE: BASE,
       PASSAGE_TEST_PICK: pick.join(';'),
+      PASSAGE_TEST_PLACE: place,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}`,
       WEBVIEW2_USER_DATA_FOLDER: path.join(work, 'webview'),
     },
@@ -111,7 +116,7 @@ async function link(page, { askFirst = false } = {}) {
   await press(page, 'Choose files');
   await title(page, 'Ready to send');
   await press(page, 'Continue');
-  if (!askFirst) await page.getByRole('checkbox').uncheck();
+  if (!askFirst) await page.getByLabel('Ask me before sending').uncheck();
   await press(page, 'Create link');
   await page.waitForFunction(() => document.querySelector('input[readonly]')?.value);
   return page.getByLabel('Private link').inputValue();
@@ -149,6 +154,48 @@ const under = (tab, percent) =>
 
 const history = async () => JSON.parse(await readFile(path.join(data, 'history.json'), 'utf8'));
 
+/** One of the example programs (a sender or receiver without a window), and what it says. */
+const programs = [];
+function example(name, args, env = {}) {
+  const child = spawn(path.join(root, 'target', 'debug', 'examples', `${name}.exe`), args, {
+    env: { ...process.env, ...env },
+  });
+  programs.push(child);
+  const events = [];
+  const waiting = [];
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    events.push(JSON.parse(line));
+    for (const wake of waiting.splice(0)) wake();
+  });
+  const next = async (type, within = 30_000) => {
+    const deadline = Date.now() + within;
+    for (;;) {
+      const at = events.findIndex((event) => event.type === type);
+      if (at >= 0) return events.splice(0, at + 1).at(-1);
+      assert.ok(Date.now() < deadline, `the example never said "${type}"`);
+      await new Promise((done) => {
+        waiting.push(done);
+        setTimeout(done, 200);
+      });
+    }
+  };
+  return { child, next, say: (line) => child.stdin.write(`${line}\n`) };
+}
+
+const sha = async (file) =>
+  createHash('sha256')
+    .update(await readFile(file))
+    .digest('hex');
+async function tree(folder, prefix = '') {
+  const found = {};
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (entry.isDirectory())
+      Object.assign(found, await tree(path.join(folder, entry.name), `${prefix}${entry.name}/`));
+    else found[prefix + entry.name] = await sha(path.join(folder, entry.name));
+  }
+  return found;
+}
+
 const only = process.argv[2];
 
 async function test(name, body) {
@@ -167,6 +214,7 @@ async function test(name, body) {
     const { windows, agents } = await running();
     for (const pid of [...windows, ...agents]) await kill(pid);
     for (const context of receivers.splice(0)) await context.close().catch(() => {});
+    for (const child of programs.splice(0)) child.kill();
     console.log(results.at(-1));
   }
 }
@@ -361,6 +409,114 @@ try {
     const started = Date.now();
     await until(async () => !(await running()).agents.length, 'the idle agent ends', 60_000);
     return `after ${Math.round((Date.now() - started) / 1000)} s`;
+  });
+
+  // The app on the receiving side, against the example sender (a different program, so this
+  // is the app's engine and the sending engine agreeing, on one computer).
+  const received = async (page, sender, to, { nearby = false } = {}) => {
+    const connected = await sender.next('connected');
+    await title(page, 'Is this their code?');
+    assert.equal(
+      (await page.locator('.flow-code').textContent()).replace(/\s/g, ''),
+      connected.code,
+    );
+    await shot(page, 'receive-code');
+    sender.say('approve');
+    const offer = page.getByRole('heading', { level: 1, name: /wants to send you/ });
+    if (nearby) {
+      // Nearby, the sender's approval alone shows nothing: this side confirms the code too.
+      await page.waitForTimeout(1500);
+      assert.equal(await offer.count(), 0, 'the offer appeared before the code was confirmed');
+      await press(page, 'It matches');
+    }
+    await offer.waitFor({ timeout: 30_000 });
+    await shot(page, 'receive-offer');
+    await press(page, 'Choose where to save');
+    await title(page, 'Receiving');
+    await shot(page, 'receiving');
+    await title(page, 'Saved', 120_000);
+    await sender.next('saved');
+    void nearby;
+    void to;
+  };
+  const sources = async () => {
+    const a = await make('give/a.txt', 'for the app');
+    const b = await make('give/deep/b.bin', 5 * MiB + 11);
+    return {
+      dir: path.dirname(a),
+      want: { 'give/a.txt': await sha(a), 'give/deep/b.bin': await sha(b) },
+    };
+  };
+
+  await test('the app receives from a link: code compared, place chosen, bytes identical', async () => {
+    const { dir, want } = await sources();
+    place = path.join(work, `saved-${results.length}`);
+    await mkdir(place, { recursive: true });
+    const sender = example('send', [`ws://localhost:${PORT}/signal`, BASE, dir], {
+      PASSAGE_FAULT: 'rate=1500000',
+    });
+    const { link: url } = await sender.next('link');
+    const page = await openWindow();
+    await press(page, 'Receive');
+    await page.getByLabel('Private link').fill(url);
+    await press(page, 'Connect');
+    await received(page, sender, place);
+    assert.deepEqual(await tree(place), want);
+    await shot(page, 'received');
+    const [record] = await history();
+    assert.equal(record.receiving, true);
+    assert.equal(record.status, 'done');
+    const text = await readFile(path.join(data, 'history.json'), 'utf8');
+    const [, room, secret] = new URL(url).hash.slice(1).split('.');
+    for (const value of [room, secret, place.replaceAll('\\', '\\\\')]) {
+      assert.ok(!text.includes(value), 'a secret or path is in the history');
+    }
+  });
+
+  await test('the app receives from a device nearby, with no server: found, code, bytes identical', async () => {
+    const { dir, want } = await sources();
+    place = path.join(work, `saved-${results.length}`);
+    await mkdir(place, { recursive: true });
+    const sender = example('send', [`ws://localhost:${PORT}/signal`, BASE, '--lan', dir]);
+    await sender.next('link');
+    const page = await openWindow();
+    await press(page, 'Receive');
+    await page.getByText('A device on this network').waitFor({ timeout: 30_000 });
+    await shot(page, 'nearby');
+    await page.getByRole('button', { name: 'Receive', exact: true }).last().click();
+    await received(page, sender, place, { nearby: true });
+    assert.deepEqual(await tree(place), want);
+  });
+
+  await test('the app sends on this network only: a nearby receiver finds it, code, bytes identical', async () => {
+    const { dir, want } = await sources();
+    const page = await openWindow([dir]);
+    await press(page, 'Choose files');
+    await title(page, 'Ready to send');
+    await press(page, 'Continue');
+    await page.getByLabel('Send on this network only').check();
+    await shot(page, 'who-nearby');
+    await press(page, 'Create link');
+    await title(page, 'Waiting for a device nearby');
+    await shot(page, 'nearby-waiting');
+    const to = path.join(work, `to-${results.length}`);
+    await mkdir(to, { recursive: true });
+    const here = example('receive', ['unused', 'nearby', to], {
+      PASSAGE_LAN: '1',
+      PASSAGE_NO_STUN: '1',
+      PASSAGE_REQUIRE_CODE: '1',
+    });
+    const seen = await here.next('nearby');
+    assert.equal(seen.found, true);
+    const code = await here.next('code');
+    await title(page, 'Does their code match?');
+    assert.equal((await page.locator('.flow-code').textContent()).replace(/\s/g, ''), code.code);
+    await press(page, 'It matches, connect');
+    await here.next('offer');
+    here.say('accept');
+    await here.next('done', 120_000);
+    await title(page, 'Saved on their computer');
+    assert.deepEqual(await tree(to), want);
   });
 
   await test('no errors in the window or the recipient page', async () => {

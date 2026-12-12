@@ -43,6 +43,8 @@ export type SendState = {
   askFirst: boolean;
   skipped: boolean;
   live: boolean;
+  /** Sent on this network only: there is no link, nearby devices find it. */
+  nearby: boolean;
   link: string;
   code: string;
   via: Route | null;
@@ -105,6 +107,7 @@ export const START: SendState = {
   askFirst: true,
   skipped: false,
   live: false,
+  nearby: false,
   link: '',
   code: '',
   via: null,

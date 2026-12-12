@@ -44,6 +44,13 @@ export type Transfer = {
   saved: number;
   paused: boolean;
   unreadable: number;
+  /** This computer is the one receiving. */
+  receiving: boolean;
+  /** On this network only. */
+  lan: boolean;
+  /** Receiving nearby: the person said the code matches. */
+  confirmed: boolean;
+  note: string;
 };
 
 export type Settings = {
@@ -57,13 +64,21 @@ export type Snapshot = {
   transfers: Transfer[];
   settings: Settings;
   pausedAll: boolean;
+  /** Devices nearby that are waiting to send, while a screen is looking. */
+  nearby: { id: string; name: string }[];
   problem: string;
   /** The window was asked to close and doing so stops the transfers. */
   closing: boolean;
 };
 
 type Reply =
-  | { msg: 'state'; transfers: Transfer[]; settings: Settings; pausedAll: boolean }
+  | {
+      msg: 'state';
+      transfers: Transfer[];
+      settings: Settings;
+      pausedAll: boolean;
+      nearby: Snapshot['nearby'];
+    }
   | { msg: 'created'; id: string }
   | { msg: 'failed'; what: string }
   | { msg: 'dropped'; items: Picked[] }
@@ -79,6 +94,7 @@ let snapshot: Snapshot = {
   transfers: [],
   settings: { startAtLogin: false, continueOnClose: true, preventSleep: false },
   pausedAll: false,
+  nearby: [],
   problem: '',
   closing: false,
 };
@@ -108,8 +124,8 @@ export function request(message: Record<string, unknown>) {
 
 function hear(reply: Reply) {
   if (reply.msg === 'state') {
-    const { transfers, settings, pausedAll } = reply;
-    set({ ready: true, transfers, settings, pausedAll });
+    const { transfers, settings, pausedAll, nearby } = reply;
+    set({ ready: true, transfers, settings, pausedAll, nearby: nearby ?? [] });
   } else if (reply.msg === 'created') {
     creating?.(reply.id);
     creating = null;
@@ -189,6 +205,7 @@ export function view(transfer: Transfer): Partial<SendState> {
             : 'moving',
     ended: ENDED[status] ?? null,
     askFirst: transfer.askFirst,
+    nearby: transfer.lan,
     name: transfer.name,
     link: transfer.link,
     code: transfer.code.replace(/^(\d{3})/, '$1 '),
@@ -242,11 +259,40 @@ function follow(emit: (event: SendEvent) => void, known: string | null) {
   };
 }
 
+/** The next link to send is made for this network only. Set by the screen that asks. */
+let nearbyOnly = false;
+export const sendNearby = (value: boolean) => {
+  nearbyOnly = value;
+};
+
 export const start: StartSender = (askFirst, emit, offer, items) => {
   const followed = follow(emit, null);
   creating = followed.named;
-  request({ cmd: 'create', picks: items.map((item) => item.id), name: offer.name, askFirst });
+  request({
+    cmd: 'create',
+    picks: items.map((item) => item.id),
+    name: offer.name,
+    askFirst: askFirst || nearbyOnly,
+    lan: nearbyOnly,
+  });
   return followed.link;
 };
+
+/** Receiving. The agent names the new transfer, and `named` is told which. */
+export function receive(link: string, named: (id: string | null) => void) {
+  creating = named;
+  request({ cmd: 'receive', link });
+}
+export function join(nearby: string, named: (id: string | null) => void) {
+  creating = named;
+  request({ cmd: 'join', nearby });
+}
+/** Looks for devices nearby only while a screen shows them. */
+export const look = (on: boolean) => request({ cmd: 'nearby', on });
+/** The person picks the folder in Windows' dialog; the agent saves there. */
+export async function accept(id: string) {
+  const place = await invoke<number | null>('pick_place');
+  if (place !== null && place !== undefined) request({ cmd: 'accept', id, place });
+}
 
 export const resume = (id: string) => (emit: (event: SendEvent) => void) => follow(emit, id).link;

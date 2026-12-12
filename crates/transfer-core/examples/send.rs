@@ -24,6 +24,11 @@ async fn main() {
     if !ask_first {
         paths.remove(0);
     }
+    // On one network, without a server: the hub runs here, and nothing asks for an address helper.
+    let lan = paths.first().is_some_and(|first| first == "--lan");
+    if lan {
+        paths.remove(0);
+    }
     let paths: Vec<_> = paths.into_iter().map(Into::into).collect();
     let collected = match collect(&paths) {
         Ok(collected) => collected,
@@ -32,13 +37,22 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    let hub = if lan {
+        let ip = transfer_core::lan::network_address().expect("a network address");
+        Some(transfer_core::lan::Hub::start((ip, 0).into()).expect("the hub"))
+    } else {
+        None
+    };
+    let signal_url = hub.as_ref().map_or(signal_url, |hub| hub.url());
+    let shown = signal_url.clone();
     let (commands, mut events) = start(Options {
         signal_url,
+        bind: hub.as_ref().map(|hub| hub.address().ip()),
         site,
         ask_first,
         name: String::new(),
         files: collected.files.into(),
-        stun: vec![STUN.into()],
+        stun: if lan { Vec::new() } else { vec![STUN.into()] },
         expires_after: Duration::from_secs(24 * 60 * 60),
         // A developer tool: tests set conditions here, see `Fault`.
         fault: Fault::parse(&std::env::var("PASSAGE_FAULT").unwrap_or_default()),
@@ -47,13 +61,26 @@ async fn main() {
             .ok()
             .and_then(|text| restored(&text)),
     });
+    let mut announced = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut reading = true;
     loop {
         tokio::select! {
             event = events.recv() => {
                 let line = match event {
-                    Some(Event::LinkReady(link)) => json!({ "type": "link", "link": link }),
+                    Some(Event::LinkReady(link)) => {
+                        // On one network the invitation is announced to those nearby.
+                        if let Some(hub) = &hub {
+                            announced = transfer_core::lan::advertise(
+                                hub.address().ip(),
+                                hub.address().port(),
+                                &link,
+                                "",
+                            )
+                            .ok();
+                        }
+                        json!({ "type": "link", "link": link, "signal": shown, "announced": announced.is_some() })
+                    }
                     Some(Event::Keep(kept)) => json!({
                         "type": "keep",
                         "owner": to_base64(&kept.owner),

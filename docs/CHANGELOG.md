@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-12
+- Stage 13: the Windows app receives (from a link or a device nearby), sends on one network with no server, and finds nearby devices with mDNS. Browser to Windows app also works. Stage 12 committed locally (e725013), not pushed.
 - Stage 12 approved by the user (not yet committed): recipient key and proof, reconnect, a page that keeps its place after reload or closed tab, the Windows sender carrying on after being killed (protected state file), test-only fault switches, failure-mode tests, size ladder to 10 GiB. Fixed the signaling server closing a sender's socket after 10 s, and Pause/Cancel falling below the fold.
 
 ## 2026-12-11

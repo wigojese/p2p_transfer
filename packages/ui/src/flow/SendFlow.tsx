@@ -42,6 +42,8 @@ type Props = {
     choose(folder: boolean): Promise<Item[]>;
     onDrop(take: (items: Item[]) => void): () => void;
   };
+  /** The Windows app can send on this network only; the person chooses on the Who screen. */
+  network?: { value: boolean; set(value: boolean): void };
   /** Joins a transfer that is already running. */
   resume?: (emit: (event: SendEvent) => void) => SenderLink;
 };
@@ -133,7 +135,7 @@ const ENDED: Record<NonNullable<SendState['ended']>, Ending> = {
 };
 
 export function SendFlow(props: Props) {
-  const { platform, initial = START, appLink, connect, onBusy, native, resume } = props;
+  const { platform, initial = START, appLink, connect, onBusy, native, resume, network } = props;
   const [state, dispatch] = useSlidingReducer(sendReducer, { ...initial, live: !!connect });
   const { step, mode, ended, confirm, live } = state;
   const [session] = useState(() => createSession<SenderLink>());
@@ -208,9 +210,14 @@ export function SendFlow(props: Props) {
       ? [code, THEIRS.code[1]]
       : live && step === 'connected'
         ? ['Connected', 'They are looking at the list.']
-        : step === 'transfer' && state.mode === 'paused'
-          ? ['Paused', 'Nothing is moving.']
-          : THEIRS[step];
+        : step === 'link' && state.nearby
+          ? [
+              'A device nearby',
+              'It picks this computer from its list. Nothing about the files is shown yet.',
+            ]
+          : step === 'transfer' && state.mode === 'paused'
+            ? ['Paused', 'Nothing is moving.']
+            : THEIRS[step];
   const frame = {
     steps: names,
     // Connected without anything being sent: the Transfer step has not been reached.
@@ -363,7 +370,8 @@ export function SendFlow(props: Props) {
           <label className="flow-check">
             <input
               type="checkbox"
-              checked={state.askFirst}
+              checked={state.askFirst || !!network?.value}
+              disabled={!!network?.value}
               onChange={(event) => dispatch({ type: 'askFirst', value: event.target.checked })}
             />
             <span>
@@ -374,6 +382,22 @@ export function SendFlow(props: Props) {
               </span>
             </span>
           </label>
+          {network && (
+            <label className="flow-check">
+              <input
+                type="checkbox"
+                checked={network.value}
+                onChange={(event) => network.set(event.target.checked)}
+              />
+              <span>
+                <b>Send on this network only</b>
+                <span className="muted">
+                  No server or internet needed. A device on the same network picks you from a list,
+                  and you always compare a code with them first.
+                </span>
+              </span>
+            </label>
+          )}
           {!live && (
             <p className="muted">The next screens are samples and use made-up files, not yours.</p>
           )}
@@ -386,6 +410,28 @@ export function SendFlow(props: Props) {
         </>,
       );
     case 'link':
+      if (state.nearby) {
+        return show(
+          'Waiting for a device nearby',
+          <>
+            <p className="flow-lede">
+              On the other computer, open Passage, choose Receive, then pick this computer from the
+              list of devices nearby.
+            </p>
+            <p className="muted">
+              This computer is announced on your network only while it waits, and nothing about you
+              or the files is announced. No server or internet connection is used. You compare a
+              code with them before anything is sent.
+            </p>
+            <Actions>
+              <Button onClick={() => dispatch({ type: 'ask', what: 'revoke' })}>
+                Stop waiting
+              </Button>
+            </Actions>
+          </>,
+          [['A device connects', send('recipientConnected')]],
+        );
+      }
       return show(
         app ? 'Send them this link' : 'Keep this tab open',
         <>

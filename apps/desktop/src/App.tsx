@@ -3,8 +3,10 @@ import { Confirm, formatSize, plural, SendFlow } from '@passage/ui/flow';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import * as agent from './agent';
 import { ACTIVE, type Settings, type Transfer } from './agent';
+import { ReceiveStart, ReceiveView } from './Receive';
 
-type Screen = { name: 'new'; round: number } | { name: 'list' | 'settings' } | { id: string };
+type Screen =
+  { name: 'new'; round: number } | { name: 'list' | 'settings' | 'receive' } | { id: string };
 
 const WORDS: Record<Transfer['status'], string> = {
   waiting: 'Waiting for them to open the link',
@@ -25,16 +27,41 @@ const WORDS: Record<Transfer['status'], string> = {
   interrupted: 'Stopped when Passage closed',
 };
 
+// What each status says when this computer is the one receiving.
+const RECEIVING: Partial<Record<Transfer['status'], string>> = {
+  waiting: 'Connecting',
+  code: 'Compare codes',
+  connected: 'Waiting for you to choose where to save',
+  sending: 'Receiving',
+  finishing: 'Finishing the last file',
+  away: 'Connecting again',
+  done: 'Saved on this computer',
+  declined: 'The sender turned this down',
+  mismatch: 'Codes did not match',
+  cancelled: 'You stopped it',
+  left: 'The sender stopped sending',
+  lost: 'Connection lost',
+  unreachable: 'The sender couldn’t be reached',
+  interrupted: 'Stopped when Passage closed',
+};
+
 function words(transfer: Transfer) {
   if (transfer.paused) return 'Paused';
+  if (transfer.receiving) return RECEIVING[transfer.status] ?? WORDS[transfer.status];
   if (transfer.status === 'done' && transfer.saved < transfer.files) {
     return 'Finished, with files missing';
   }
   return WORDS[transfer.status];
 }
 
-const title = ({ items }: Transfer) =>
-  items.length === 1 ? items[0]!.name : `${items[0]?.name} and ${items.length - 1} more`;
+const title = ({ items, receiving, name }: Transfer) =>
+  !items.length
+    ? receiving
+      ? name || 'Receiving'
+      : 'Files'
+    : items.length === 1
+      ? items[0]!.name
+      : `${items[0]?.name} and ${items.length - 1} more`;
 
 function List({ open }: { open: (id: string) => void }) {
   const { transfers, pausedAll } = useSyncExternalStore(agent.subscribe, agent.read);
@@ -43,7 +70,7 @@ function List({ open }: { open: (id: string) => void }) {
   return (
     <section className="desktop-panel" aria-labelledby="transfers">
       <h1 id="transfers">Transfers</h1>
-      {!transfers.length && <p className="muted">Nothing has been sent from this computer yet.</p>}
+      {!transfers.length && <p className="muted">Nothing has been sent or received here yet.</p>}
       <ul className="desktop-rows">
         {transfers.map((transfer) => {
           const running = ACTIVE.includes(transfer.status);
@@ -84,10 +111,10 @@ function List({ open }: { open: (id: string) => void }) {
         )}
       </div>
       <p className="muted">
-        History is kept on this computer only: names, sizes and how it ended. No links or contents.
-        While a transfer is under way, what it needs to carry on after a restart, such as where the
-        files are, is also kept, protected for your Windows account, and deleted when the transfer
-        ends.
+        History is kept on this computer only: names, sizes and how it ended. No links, codes or
+        contents. A transfer you receive does not carry on after Passage restarts. While a transfer
+        is under way, what it needs to carry on after a restart, such as where the files are, is
+        also kept, protected for your Windows account, and deleted when the transfer ends.
       </p>
     </section>
   );
@@ -157,8 +184,10 @@ export function App() {
   const active = transfers.filter((transfer) => ACTIVE.includes(transfer.status)).length;
   const here = 'name' in screen ? screen.name : 'list';
   const shown = 'id' in screen && transfers.find((transfer) => transfer.id === screen.id);
+  const [nearby, setNearby] = useState(false);
+  useEffect(() => agent.sendNearby(nearby), [nearby]);
 
-  const tab = (name: 'new' | 'list' | 'settings', label: string) => (
+  const tab = (name: 'new' | 'receive' | 'list' | 'settings', label: string) => (
     <button
       type="button"
       aria-current={here === name ? 'page' : undefined}
@@ -174,6 +203,7 @@ export function App() {
         <Logo />
         <nav aria-label="Passage">
           {tab('new', 'New transfer')}
+          {tab('receive', 'Receive')}
           {tab('list', active ? `Transfers (${active})` : 'Transfers')}
           {tab('settings', 'Settings')}
         </nav>
@@ -189,6 +219,8 @@ export function App() {
           <p className="desktop-wait" role="status">
             Starting…
           </p>
+        ) : shown && shown.receiving ? (
+          <ReceiveView key={shown.id} transfer={shown} />
         ) : shown ? (
           <SendFlow
             key={shown.id}
@@ -204,7 +236,10 @@ export function App() {
             platform="app"
             connect={agent.start}
             native={agent.native}
+            network={{ value: nearby, set: setNearby }}
           />
+        ) : here === 'receive' ? (
+          <ReceiveStart open={(id) => setScreen({ id })} />
         ) : here === 'list' ? (
           <List open={(id) => setScreen({ id })} />
         ) : (

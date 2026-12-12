@@ -106,6 +106,18 @@ A control message can still wait seconds behind queued file data, so a connectio
 
 "Finishing" is required: `close()` took 13 s for 1 GiB in a real folder.
 
+### Stage 13: modes
+
+| Mode | Sender | Receiver | Server | Status |
+|---|---|---|---|---|
+| Browser to browser | page | page | signaling (internet) | Stage 10 |
+| Windows app to browser | app | page | signaling | Stage 11 |
+| Browser to Windows app | page | app (`receiver.rs`) | signaling | Stage 13, tested on one computer |
+| Windows app to Windows app | app | app | signaling | Stage 13, tested on one computer |
+| Nearby, LAN only | app with a hub on a local address, announced by mDNS | app, found in its Receive screen | none | Stage 13, one computer |
+
+The receiving engine is the sender engine's counterpart: one task owns the state, the files are written by a thread of its own (`store.rs`), and the hub (`lan.rs`) is the same job as `services/signaling`. After approval the receiver gives the sender a key, kept in memory.
+
 ## 6. Recovery
 
 | Event | What happens | Evidence |

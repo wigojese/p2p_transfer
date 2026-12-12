@@ -80,6 +80,84 @@
           "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mov"
         ]
       ]
+    },
+    {
+      "name": "normalization",
+      "input": [["café"], ["café"], ["Åx"], ["Åx"]],
+      "planned": [["café"], ["café (2)"], ["Åx"], ["Åx (2)"]]
+    },
+    {
+      "name": "dots and spaces",
+      "input": [
+        ["a. . "],
+        ["b ."],
+        [" lead"],
+        [".hidden"],
+        ["x.tar.gz"],
+        ["x.tar.gz"],
+        ["x.tar.gz"]
+      ],
+      "planned": [
+        ["a"],
+        ["b"],
+        [" lead"],
+        [".hidden"],
+        ["x.tar.gz"],
+        ["x.tar (2).gz"],
+        ["x.tar (3).gz"]
+      ]
+    },
+    {
+      "name": "astral at the length limit",
+      "input": [
+        [
+          "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.txt"
+        ],
+        [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀.png"
+        ]
+      ],
+      "planned": [
+        [
+          "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.txt"
+        ],
+        [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
+        ]
+      ]
+    },
+    {
+      "name": "reserved with extension and spaces",
+      "input": [["COM9.txt"], ["lpt²  .x"], ["conout$"], ["Aux.tar.gz"], ["com¹ x"]],
+      "planned": [["_COM9.txt"], ["_lpt²  .x"], ["_conout$"], ["_Aux.tar.gz"], ["com¹ x"]]
+    },
+    {
+      "name": "case folding of folders",
+      "input": [
+        ["Dir", "a"],
+        ["DIR", "b"],
+        ["dir", "a"],
+        ["dIr (2)", "c"]
+      ],
+      "planned": [
+        ["Dir", "a"],
+        ["DIR (2)", "b"],
+        ["dir (3)", "a"],
+        ["dIr (2) (2)", "c"]
+      ]
+    },
+    {
+      "name": "long extension is not kept",
+      "input": [
+        [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.eeeeeeeeeeeeeeeeeeee"
+        ]
+      ],
+      "planned": [
+        [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ]
+      ]
     }
   ]
 }

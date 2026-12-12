@@ -17,12 +17,14 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 use tokio::time::{Instant, interval};
+use transfer_core::lan::{self, Advertisement, Browser, Hub, Nearby, Seen};
 use transfer_core::protocol::{random, to_base64};
+use transfer_core::receiver::{self, Ending, Trouble};
 use transfer_core::{
     Collected, Command, Event, Fault, Kept, Options, Route, STUN, Source, collect, start,
 };
 
-use crate::ipc::{self, Item, Reply, Request, Settings, Status, Transfer};
+use crate::ipc::{self, Item, Near, Reply, Request, Settings, Status, Transfer};
 use crate::win;
 
 const EXPIRES_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -50,19 +52,39 @@ pub enum Input {
     Closed,
     /// `None` when that transfer's engine has ended.
     Engine(String, Option<Event>),
+    /// The same, for a transfer this computer is receiving.
+    Receive(String, Option<receiver::Event>),
+    /// Something appeared or went away nearby.
+    Seen(Seen),
     Collected {
         paths: Vec<PathBuf>,
         found: io::Result<Collected>,
         name: String,
         ask_first: bool,
+        lan: bool,
         reply: Option<UnboundedSender<Reply>>,
     },
+}
+
+/// What a send on this network only needs besides the engine: the hub it runs, and the
+/// announcement that lets nearby devices find it, for as long as it waits for someone.
+struct Local {
+    hub: Hub,
+    link: String,
+    announced: Option<Advertisement>,
 }
 
 struct Agent {
     config: Config,
     transfers: Vec<Transfer>,
     engines: HashMap<String, UnboundedSender<Command>>,
+    receiving: HashMap<String, UnboundedSender<receiver::Command>>,
+    local: HashMap<String, Local>,
+    /// Looking for devices nearby, while a screen asks for it.
+    browser: Option<Browser>,
+    near: Vec<Nearby>,
+    /// Nearby receives where the sender approved before the person said the code matches.
+    early: std::collections::HashSet<String>,
     settings: Settings,
     paused_all: bool,
     windows: usize,
@@ -95,6 +117,11 @@ pub async fn run(
             .unwrap_or_default(),
         config,
         engines: HashMap::new(),
+        receiving: HashMap::new(),
+        local: HashMap::new(),
+        browser: None,
+        near: Vec::new(),
+        early: std::collections::HashSet::new(),
         offers: HashMap::new(),
         paused_all: false,
         windows: 0,
@@ -151,6 +178,9 @@ pub async fn run(
     for engine in agent.engines.values() {
         let _ = engine.send(Command::Cancel);
     }
+    for engine in agent.receiving.values() {
+        let _ = engine.send(receiver::Command::Cancel);
+    }
     for transfer in &mut agent.transfers {
         if transfer.status.active() {
             transfer.status = Status::Interrupted;
@@ -164,10 +194,10 @@ pub async fn run(
     agent.publish();
     // Each engine's channel closes once its goodbye has left.
     let deadline = Instant::now() + Duration::from_secs(5);
-    let mut running = agent.engines.len();
+    let mut running = agent.engines.len() + agent.receiving.len();
     while running > 0 {
         match tokio::time::timeout_at(deadline, inputs.recv()).await {
-            Ok(Some(Input::Engine(_, None))) => running -= 1,
+            Ok(Some(Input::Engine(_, None) | Input::Receive(_, None))) => running -= 1,
             Ok(Some(_)) => {}
             _ => break,
         }
@@ -354,6 +384,14 @@ impl Agent {
             transfers: self.transfers.clone(),
             settings: self.settings,
             paused_all: self.paused_all,
+            nearby: self
+                .near
+                .iter()
+                .map(|found| Near {
+                    id: found.id.clone(),
+                    name: found.name.clone(),
+                })
+                .collect(),
         };
         if let Ok(body) = serde_json::to_vec(&reply) {
             self.state.send_replace(body);
@@ -386,6 +424,16 @@ impl Agent {
         }
     }
 
+    fn receive_command(&self, id: &str, command: receiver::Command) {
+        if let Some(engine) = self.receiving.get(id) {
+            let _ = engine.send(command);
+        }
+    }
+
+    fn is_receiving(&self, id: &str) -> bool {
+        self.receiving.contains_key(id)
+    }
+
     /// Changes one transfer's status; important ones are written at once.
     fn set(&mut self, id: &str, status: Status) {
         if let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) {
@@ -400,6 +448,13 @@ impl Agent {
         }
         if !status.active() {
             self.forget_state(id);
+            self.local.remove(id);
+            self.early.remove(id);
+        } else if status != Status::Waiting
+            && let Some(local) = self.local.get_mut(id)
+        {
+            // Someone is connected: nobody else needs to find it.
+            local.announced = None;
         }
         self.changed = true;
         self.save();
@@ -415,7 +470,11 @@ impl Agent {
             Some(Status::Connected | Status::Sending | Status::Finishing)
         );
         if allowed {
-            self.command(id, Command::Pause(value));
+            if self.is_receiving(id) {
+                self.receive_command(id, receiver::Command::Pause(value));
+            } else {
+                self.command(id, Command::Pause(value));
+            }
             if let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) {
                 transfer.paused = value;
             }
@@ -426,15 +485,39 @@ impl Agent {
     fn handle(&mut self, input: Input) {
         match input {
             Input::Opened => self.windows += 1,
-            Input::Closed => self.windows = self.windows.saturating_sub(1),
+            Input::Closed => {
+                self.windows = self.windows.saturating_sub(1);
+                // Looking for devices is only for a screen that is open.
+                if self.windows == 0 {
+                    self.look(false);
+                }
+            }
             Input::Request(request, reply) => self.request(request, reply),
             Input::Collected {
                 paths,
                 found,
                 name,
                 ask_first,
+                lan,
                 reply,
-            } => self.create(paths, found, name, ask_first, reply),
+            } => self.create(paths, found, name, ask_first, lan, reply),
+            Input::Receive(id, Some(event)) => self.received(&id, event),
+            Input::Receive(id, None) => {
+                self.receiving.remove(&id);
+                if self.status(&id).is_some_and(Status::active) {
+                    self.set(&id, Status::Lost);
+                }
+            }
+            Input::Seen(Seen::Found(found)) if self.browser.is_some() => {
+                self.near.retain(|old| old.id != found.id);
+                self.near.push(found);
+                self.changed = true;
+            }
+            Input::Seen(Seen::Gone(id)) => {
+                self.near.retain(|old| old.id != id);
+                self.changed = true;
+            }
+            Input::Seen(_) => {}
             Input::Engine(id, Some(event)) => self.event(&id, event),
             Input::Engine(id, None) => {
                 self.engines.remove(&id);
@@ -451,6 +534,7 @@ impl Agent {
                 paths,
                 name,
                 ask_first,
+                lan,
             } => {
                 // Reading a large folder takes a while; everything else carries on.
                 let inbox = self.inbox.clone();
@@ -461,14 +545,56 @@ impl Agent {
                         found,
                         name,
                         ask_first,
+                        lan,
                         reply,
                     });
                 });
+            }
+            Request::Receive { link } => self.receive_link(&link, reply),
+            Request::Nearby { on } => self.look(on),
+            Request::Join { nearby } => self.join(&nearby, reply),
+            Request::Accept { id, folder } => {
+                // Only a place that exists and is a folder; what is offered is saved nowhere else.
+                let ready = self.is_receiving(&id)
+                    && self.status(&id) == Some(Status::Connected)
+                    && folder.is_dir()
+                    && self
+                        .transfers
+                        .iter()
+                        .any(|t| t.id == id && t.files > 0 && t.receiving);
+                if ready {
+                    self.receive_command(&id, receiver::Command::Accept(folder));
+                    self.set(&id, Status::Sending);
+                } else if let Some(reply) = reply {
+                    let _ = reply.send(Reply::Failed {
+                        what: "That place can’t be used to save files.".into(),
+                    });
+                }
+            }
+            // Receiving nearby: the person says the code matches. Nothing is saved before this.
+            Request::Approve { id } if self.is_receiving(&id) => {
+                let waiting = self.status(&id) == Some(Status::Code);
+                let nearby = self.transfers.iter().any(|t| t.id == id && t.lan);
+                if waiting && nearby {
+                    if let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) {
+                        transfer.confirmed = true;
+                    }
+                    self.changed = true;
+                    if self.early.remove(&id) {
+                        self.set(&id, Status::Connected);
+                    }
+                }
             }
             Request::Approve { id } => {
                 if self.status(&id) == Some(Status::Code) {
                     self.command(&id, Command::Approve);
                     self.set(&id, Status::Connected);
+                }
+            }
+            Request::Reject { id } if self.is_receiving(&id) => {
+                if self.status(&id) == Some(Status::Code) {
+                    self.receive_command(&id, receiver::Command::End);
+                    self.set(&id, Status::Mismatch);
                 }
             }
             Request::Reject { id } => {
@@ -482,6 +608,12 @@ impl Agent {
                     // The engine stays, to tell later visitors why.
                     self.command(&id, Command::Revoke);
                     self.set(&id, Status::Revoked);
+                }
+            }
+            Request::Cancel { id } if self.is_receiving(&id) => {
+                if self.status(&id).is_some_and(Status::active) {
+                    self.receive_command(&id, receiver::Command::Cancel);
+                    self.set(&id, Status::Cancelled);
                 }
             }
             Request::Cancel { id } => {
@@ -502,6 +634,7 @@ impl Agent {
             Request::Remove { id } => {
                 if !self.status(&id).is_some_and(Status::active) {
                     self.command(&id, Command::End);
+                    self.receive_command(&id, receiver::Command::End);
                     self.transfers.retain(|t| t.id != id);
                     self.changed = true;
                     self.save();
@@ -510,6 +643,7 @@ impl Agent {
             Request::ClearHistory => {
                 for transfer in self.transfers.iter().filter(|t| !t.status.active()) {
                     self.command(&transfer.id, Command::End);
+                    self.receive_command(&transfer.id, receiver::Command::End);
                 }
                 self.transfers.retain(|t| t.status.active());
                 self.changed = true;
@@ -542,8 +676,11 @@ impl Agent {
         found: io::Result<Collected>,
         name: String,
         ask_first: bool,
+        lan: bool,
         reply: Option<UnboundedSender<Reply>>,
     ) {
+        // On this network a code is always compared and approved first.
+        let ask_first = ask_first || lan;
         let found = match found {
             Ok(found) if !found.files.is_empty() => found,
             other => {
@@ -560,6 +697,14 @@ impl Agent {
         let name: String = name.trim().chars().take(30).collect();
         let items = items_of(&found, &paths);
         let id = to_base64(&random::<16>());
+        if lan && !self.open_hub(&id) {
+            if let Some(reply) = reply {
+                let _ = reply.send(Reply::Failed {
+                    what: "No local network was found to send on.".into(),
+                });
+            }
+            return;
+        }
         self.spawn(&id, &name, ask_first, found.files.clone().into(), None);
         self.transfers.insert(
             0,
@@ -581,6 +726,10 @@ impl Agent {
                 unreadable: 0,
                 system: found.system,
                 links: found.links,
+                receiving: false,
+                lan,
+                confirmed: false,
+                note: String::new(),
             },
         );
         while self.transfers.len() > HISTORY_LIMIT {
@@ -605,12 +754,24 @@ impl Agent {
         files: Arc<[Source]>,
         restore: Option<Kept>,
     ) {
-        let signal = format!("{}/signal", self.config.site.replacen("http", "ws", 1));
+        let local = self
+            .local
+            .get(id)
+            .map(|local| (local.hub.url(), local.hub.address().ip()));
+        let signal = local.as_ref().map_or_else(
+            || format!("{}/signal", self.config.site.replacen("http", "ws", 1)),
+            |(url, _)| url.clone(),
+        );
         let (commands, mut events) = start(Options {
             signal_url: signal,
             site: self.config.site.clone(),
             ask_first,
-            stun: vec![STUN.into()],
+            // On one network nothing outside it is asked for an address.
+            stun: if local.is_some() {
+                Vec::new()
+            } else {
+                vec![STUN.into()]
+            },
             expires_after: EXPIRES_AFTER,
             name: name.to_string(),
             files: files.clone(),
@@ -618,6 +779,7 @@ impl Agent {
                 .map(|text| Fault::parse(&text))
                 .unwrap_or_default(),
             restore,
+            bind: local.map(|(_, ip)| ip),
         });
         let inbox = self.inbox.clone();
         let of = id.to_string();
@@ -722,6 +884,288 @@ impl Agent {
         }
     }
 
+    /// Starts the hub that a send on this network only runs. False if there is no network.
+    fn open_hub(&mut self, id: &str) -> bool {
+        let Some(ip) = lan::network_address() else {
+            return false;
+        };
+        let Ok(hub) = Hub::start((ip, 0).into()) else {
+            return false;
+        };
+        self.local.insert(
+            id.to_string(),
+            Local {
+                hub,
+                link: String::new(),
+                announced: None,
+            },
+        );
+        true
+    }
+
+    /// Starts or stops looking for devices nearby that are waiting to send.
+    fn look(&mut self, on: bool) {
+        if !on {
+            self.browser = None;
+            self.near.clear();
+            self.changed = true;
+            return;
+        }
+        if self.browser.is_some() {
+            return;
+        }
+        let Ok((browser, mut seen)) = lan::browse() else {
+            return;
+        };
+        self.browser = Some(browser);
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            while let Some(found) = seen.recv().await {
+                if inbox.send(Input::Seen(found)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn fail(reply: Option<UnboundedSender<Reply>>, what: &str) {
+        if let Some(reply) = reply {
+            let _ = reply.send(Reply::Failed { what: what.into() });
+        }
+    }
+
+    /// Receiving with a link: the server is the one the link comes from.
+    fn receive_link(&mut self, link: &str, reply: Option<UnboundedSender<Reply>>) {
+        let link = link.trim();
+        let signal = match link.split_once("/r#") {
+            Some((origin, _))
+                if origin.starts_with("http://") || origin.starts_with("https://") =>
+            {
+                format!("{}/signal", origin.replacen("http", "ws", 1))
+            }
+            Some(_) => return Self::fail(reply, "That isn’t a Passage link."),
+            None => format!("{}/signal", self.config.site.replacen("http", "ws", 1)),
+        };
+        let options = receiver::Options {
+            link: link.into(),
+            signal_url: signal,
+            stun: vec![STUN.into()],
+            bind: None,
+            require_code: false,
+        };
+        if !self.receive(options, false, reply.clone()) {
+            Self::fail(reply, "That isn’t a Passage link.");
+        }
+    }
+
+    /// Receiving from a device found nearby: no server, no address helper, and the code
+    /// is always compared first.
+    fn join(&mut self, nearby: &str, reply: Option<UnboundedSender<Reply>>) {
+        let Some(found) = self.near.iter().find(|found| found.id == nearby).cloned() else {
+            return Self::fail(reply, "That device isn’t nearby any more.");
+        };
+        let options = receiver::Options {
+            link: found.link.clone(),
+            signal_url: found.signal_url(),
+            stun: Vec::new(),
+            bind: lan::network_address(),
+            require_code: true,
+        };
+        if !self.receive(options, true, reply.clone()) {
+            Self::fail(reply, "That device isn’t nearby any more.");
+        }
+    }
+
+    fn receive(
+        &mut self,
+        options: receiver::Options,
+        lan: bool,
+        reply: Option<UnboundedSender<Reply>>,
+    ) -> bool {
+        let Some((commands, mut events)) = receiver::start(options) else {
+            return false;
+        };
+        let id = to_base64(&random::<16>());
+        let inbox = self.inbox.clone();
+        let of = id.clone();
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                let _ = inbox.send(Input::Receive(of.clone(), Some(event)));
+            }
+            let _ = inbox.send(Input::Receive(of, None));
+        });
+        self.receiving.insert(id.clone(), commands);
+        self.transfers.insert(
+            0,
+            Transfer {
+                id: id.clone(),
+                created: now(),
+                name: String::new(),
+                ask_first: true,
+                items: Vec::new(),
+                files: 0,
+                size: 0,
+                status: Status::Waiting,
+                link: String::new(),
+                code: String::new(),
+                route: None,
+                bytes: 0,
+                saved: 0,
+                paused: false,
+                unreadable: 0,
+                system: 0,
+                links: 0,
+                receiving: true,
+                lan,
+                confirmed: false,
+                note: String::new(),
+            },
+        );
+        while self.transfers.len() > HISTORY_LIMIT {
+            let Some(old) = self.transfers.iter().rposition(|t| !t.status.active()) else {
+                break;
+            };
+            self.transfers.remove(old);
+        }
+        if let Some(reply) = reply {
+            let _ = reply.send(Reply::Created { id });
+        }
+        self.changed = true;
+        self.save();
+        true
+    }
+
+    /// How a receiving ended, in the words the list shows, and a note when they do not say it.
+    fn ended(ending: Ending) -> (Status, &'static str) {
+        match ending {
+            Ending::Expired => (Status::Expired, ""),
+            Ending::Revoked => (Status::Revoked, ""),
+            Ending::InUse => (Status::Declined, "Someone else is already using that link."),
+            Ending::Refused => (
+                Status::Declined,
+                "The sender turned this down, or did not show a code to compare.",
+            ),
+            Ending::SenderLeft => (Status::Left, ""),
+            Ending::Offline => (Status::Unreachable, "The sender isn’t online."),
+            Ending::Unreachable => (Status::Unreachable, ""),
+            Ending::NoDirect => (Status::Lost, "A direct connection couldn’t be made."),
+            Ending::Failed => (
+                Status::Lost,
+                "The sender sent something that wasn’t allowed.",
+            ),
+            Ending::ConnectionLost => (Status::Lost, ""),
+            Ending::Cancelled => (Status::Cancelled, ""),
+            Ending::Trouble(Trouble::Disk) => (Status::Lost, "There isn’t enough room to save it."),
+            Ending::Trouble(Trouble::Folder) => {
+                (Status::Lost, "The folder couldn’t be written to.")
+            }
+            Ending::Trouble(Trouble::Corrupt) => (
+                Status::Lost,
+                "A file kept arriving damaged, so it was stopped.",
+            ),
+        }
+    }
+
+    fn received(&mut self, id: &str, event: receiver::Event) {
+        let Some(status) = self.status(id) else {
+            return;
+        };
+        if !status.active() {
+            return;
+        }
+        let paused_all = self.paused_all;
+        let Some(transfer) = self.transfers.iter_mut().find(|t| t.id == id) else {
+            return;
+        };
+        self.changed = true;
+        match event {
+            receiver::Event::Code(code) => {
+                transfer.code = code;
+                self.set(id, Status::Code);
+                self.notice("Compare the code with the sender’s to continue.");
+            }
+            receiver::Event::Approved => {
+                // Nearby, the sender may approve before the person has compared the code.
+                if transfer.lan && !transfer.confirmed {
+                    self.early.insert(id.to_string());
+                } else {
+                    self.set(id, Status::Connected);
+                }
+            }
+            receiver::Event::Offer { name, paths, sizes } => {
+                transfer.name = name.trim().chars().take(60).collect();
+                let mut items: Vec<Item> = Vec::new();
+                for (path, size) in paths.iter().zip(&sizes) {
+                    let Some(top) = path.first() else { continue };
+                    let folder = path.len() > 1;
+                    match items
+                        .iter_mut()
+                        .find(|item| item.name == *top && item.folder == folder)
+                    {
+                        Some(item) => {
+                            item.files += 1;
+                            item.size += size;
+                        }
+                        None => items.push(Item {
+                            name: top.clone(),
+                            folder,
+                            files: 1,
+                            size: *size,
+                        }),
+                    }
+                }
+                transfer.files = paths.len();
+                transfer.size = sizes.iter().sum();
+                transfer.items = items;
+                self.notice("Choose where to save what is being sent.");
+            }
+            receiver::Event::Route(route) => {
+                transfer.route = Some(
+                    match route {
+                        Route::Local => "local",
+                        Route::Direct => "direct",
+                    }
+                    .into(),
+                );
+            }
+            receiver::Event::Progress { bytes, saved } => {
+                transfer.bytes = bytes;
+                transfer.saved = saved;
+                self.unsaved = true;
+            }
+            receiver::Event::Paused(value) => transfer.paused = value,
+            receiver::Event::Reconnecting => self.set(id, Status::Away),
+            receiver::Event::Restored => {
+                let paused = paused_all || transfer.paused;
+                self.set(id, Status::Sending);
+                if paused {
+                    self.pause(id, true);
+                }
+            }
+            receiver::Event::Finishing => self.set(id, Status::Finishing),
+            receiver::Event::Done { saved, skipped } => {
+                transfer.saved = saved;
+                transfer.bytes = transfer.size;
+                transfer.unreadable = skipped.len();
+                let all = saved == transfer.files;
+                self.set(id, Status::Done);
+                self.notice(if all {
+                    "Everything that was sent is saved."
+                } else {
+                    "A transfer finished, with some files missing."
+                });
+            }
+            receiver::Event::Ended(ending) => {
+                let (to, note) = Self::ended(ending);
+                transfer.note = note.into();
+                self.set(id, to);
+                if matches!(to, Status::Left | Status::Lost | Status::Unreachable) {
+                    self.notice("A transfer stopped before it finished.");
+                }
+            }
+        }
+    }
+
     fn notice(&self, body: &'static str) {
         let _ = self.notices.send(Notice { body });
     }
@@ -735,7 +1179,11 @@ impl Agent {
             return;
         }
         if let Event::Keep(kept) = &event {
-            self.write_state(id, kept);
+            // A hub's address changes when the program starts again, so a nearby send cannot
+            // be carried on.
+            if !self.local.contains_key(id) {
+                self.write_state(id, kept);
+            }
             return;
         }
         let paused_all = self.paused_all;
@@ -745,7 +1193,21 @@ impl Agent {
         self.changed = true;
         match event {
             Event::Keep(_) => {}
-            Event::LinkReady(link) => transfer.link = link,
+            Event::LinkReady(link) => {
+                if let Some(local) = self.local.get_mut(id) {
+                    // Nearby devices get it announced; there is no link to hand out.
+                    local.announced = lan::advertise(
+                        local.hub.address().ip(),
+                        local.hub.address().port(),
+                        &link,
+                        "",
+                    )
+                    .ok();
+                    local.link = link;
+                } else {
+                    transfer.link = link;
+                }
+            }
             Event::RecipientConnected { code: Some(code) } => {
                 transfer.code = code;
                 self.set(id, Status::Code);
@@ -755,6 +1217,15 @@ impl Agent {
             Event::RecipientLeft => {
                 if status == Status::Code || status == Status::Waiting {
                     self.set(id, Status::Waiting);
+                    if let Some(local) = self.local.get_mut(id) {
+                        local.announced = lan::advertise(
+                            local.hub.address().ip(),
+                            local.hub.address().port(),
+                            &local.link,
+                            "",
+                        )
+                        .ok();
+                    }
                 } else {
                     self.set(id, Status::Left);
                     self.command(id, Command::End);
@@ -850,6 +1321,10 @@ mod tests {
             unreadable: 0,
             system: 0,
             links: 0,
+            receiving: false,
+            lan: false,
+            confirmed: false,
+            note: String::new(),
         };
         keep(&file, &vec![transfer]).unwrap();
         assert_eq!(load(&file)[0].status, Status::Interrupted);

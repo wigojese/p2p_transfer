@@ -217,6 +217,7 @@ async fn handshake_refusals_and_altered_certificates() {
         files: Vec::new().into(),
         fault: Fault::default(),
         restore: None,
+        bind: None,
     });
     let (socket, _) = listener.accept().await.unwrap();
     let mut server = Server(accept_async(socket).await.unwrap());
@@ -333,6 +334,7 @@ async fn expiry_and_an_unreachable_server() {
         files: Vec::new().into(),
         fault: Fault::default(),
         restore: None,
+        bind: None,
     };
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

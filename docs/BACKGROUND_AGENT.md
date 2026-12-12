@@ -277,3 +277,11 @@ Sources: docs.syncthing.net (BEP, REST, syncing, FAQ, relaying), the Syncthing L
 | Sender computer restarts | Resumes if start at login is on, otherwise when the app is opened | Page open: nothing to do | Designed |
 | Sender computer sleeps | Idle sleep prevented with permission; lid or power button still sleeps | Waits | Designed |
 | Pause all, or quit and stop | Stops | Waits when paused; told the transfer ended when quit | Tested (Stage 11), from the window; the tray menu is untested |
+
+## Stage 13 (2026-12-12): receiving and nearby in the agent
+
+- A transfer this computer **receives** is owned by the agent like a sent one, so closing the window does not stop it. It is not carried on if the agent stops: the file in progress is removed on a deliberate Quit, and after a kill a placeholder and a `.passage-part` file stay in the chosen folder (not cleaned up yet).
+- The window never names a folder. It asks Windows' own dialog through `pick_place`, gets a number back, and the agent receives the path only through that number (the same rule as picked files; a path in a request from the page is refused).
+- Looking for devices nearby (`nearby on`) happens only while the Receive screen is open. Announcing happens only while a "send on this network only" transfer is waiting for someone.
+- History holds, for a received transfer, the sender's typed name (up to 60 characters, unverified), sizes, counts, status and a note on why it ended. No link, code, secret or folder path.
+

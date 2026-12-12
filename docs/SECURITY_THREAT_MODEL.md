@@ -148,6 +148,20 @@ No relay in the first version (D1): no TURN address is configured, so none can b
 | Secrets now live as long as the agent | Today secrets exist only in memory | Built. DPAPI at rest: Designed, with resume |
 | Agent runs unnoticed | Tray icon while running, "quit and stop", start at login off by default, ends itself when idle | Quit and idle exit tested. Tray and start at login untested |
 
+### Stage 13: nearby and LAN-only (docs/DECISIONS.md, 2026-12-12)
+
+| Risk | Mitigation | Status |
+|---|---|---|
+| Someone on the network reads the announcement (room and secret) and joins the room | Code comparison is mandatory on both sides: the sender approves, the receiver presses "It matches", and the agent refuses to save before that; the receiver also refuses an approval without a revealed code. A spoofed sender cannot make the real person's code match | Built; a sender that skips the code is refused (tested). Impersonation by a person who reads the code aloud to the wrong person is a social risk, as on the internet |
+| Someone on the network occupies the room first (denial of service) | One recipient only; the sender can reject and the announcement stops once someone connects. Not prevented | Accepted |
+| A device on the network takes the sender's place in the hub | `register` is accepted only from the program's own address, and the room must match the owner token's hash | Built; untested from a second device |
+| Presence leak (who is on a network and that they are sending) | A sender announces only while a nearby send waits, with a generic name; a receiver announces nothing and looks only while its Receive screen is open | Built; announcement content checked in a test |
+| A spoofed announcement points at a public address | Only private and link-local addresses are offered | Built; no test with a hostile announcement |
+| Hub abuse (many connections, large or many messages) | 16 connections, 200 messages, 16 KiB, 10 s to say who you are | Built; limits untested under load |
+| Desktop recipient trusts the sender's names | Same rules and shared vectors as the browser; frames, order, lengths, list size and path depth are checked; nothing is replaced in the chosen folder | Built; vectors and fault tests |
+| A killed receiver leaves a placeholder and a `.passage-part` file in the chosen folder | None yet | Open (limitation) |
+| Recipient key of a desktop receiver | Held in memory only; lost when the program stops, so such a transfer cannot be carried on | Built |
+
 ## 12. Dependency risks
 
 | Dependency | Risk | Response |

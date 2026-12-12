@@ -424,3 +424,16 @@ pub fn parse_control(data: &[u8]) -> Option<Control> {
     };
     ok.then_some(message)
 }
+
+/// The room and secret in a link such as `https://site/r#1.<room>.<secret>`.
+/// Only the part after `#` is read, so a link may be given without its site.
+pub fn parse_link(link: &str) -> Option<([u8; 16], [u8; 16])> {
+    let (_, fragment) = link.trim().split_once('#')?;
+    let mut parts = fragment.split('.');
+    let version = parts.next()?;
+    let (room, secret) = (parts.next()?, parts.next()?);
+    if version != PROTOCOL_VERSION.to_string() || parts.next().is_some() {
+        return None;
+    }
+    Some((from_base64(room)?, from_base64(secret)?))
+}

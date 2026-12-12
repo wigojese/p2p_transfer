@@ -185,3 +185,31 @@ fn file_fingerprints_match_the_browser() {
         assert_eq!(hex(&fingerprint(size, &blocks)), case["fingerprint"]);
     }
 }
+
+#[test]
+fn received_names_are_made_safe_as_in_the_browser() {
+    let v: Value =
+        serde_json::from_str(include_str!("../../../test-vectors/transfer-v1.json")).unwrap();
+    let list = |value: &Value| -> Vec<Vec<String>> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|path| {
+                path.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|part| part.as_str().unwrap().to_string())
+                    .collect()
+            })
+            .collect()
+    };
+    for case in v["paths"].as_array().unwrap() {
+        assert_eq!(
+            transfer_core::paths::plan_paths(&list(&case["input"])),
+            Some(list(&case["planned"])),
+            "{}",
+            case["name"]
+        );
+    }
+}

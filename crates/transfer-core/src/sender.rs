@@ -69,6 +69,8 @@ pub struct Options {
     /// A transfer that was under way when the program stopped: carries on with the same link
     /// and recipient key, and waits for the recipient to come back.
     pub restore: Option<Kept>,
+    /// The network address to connect from, or the one that reaches the internet.
+    pub bind: Option<IpAddr>,
 }
 
 /// What is needed to carry on with an approved transfer after the program was closed.
@@ -248,6 +250,8 @@ struct Sender {
     accepted: bool,
     /// This side paused it; a returning recipient finds it paused.
     paused: bool,
+    /// The recipient said it has saved everything; its goodbye is then not a departure.
+    finished: Option<usize>,
     /// Test only: bytes (in MiB) still to cut the connection at.
     drops: Vec<u64>,
     /// How many times the recipient has gone away; a lapse timer only counts for the latest.
@@ -299,6 +303,7 @@ async fn run(
         accepted: restore.is_some(),
         paused: restore.as_ref().is_some_and(|kept| kept.paused),
         drops,
+        finished: None,
         aways: 0,
         closed_for: None,
         registered: false,
@@ -612,9 +617,12 @@ impl Sender {
                 offset,
                 epoch,
             }),
-            Control::Done { saved } => self.to_pump(ToPump::Done {
-                saved: saved as usize,
-            }),
+            Control::Done { saved } => {
+                self.finished = Some((saved as usize).min(self.options.files.len()));
+                self.to_pump(ToPump::Done {
+                    saved: saved as usize,
+                });
+            }
             _ => {}
         }
     }
@@ -717,6 +725,11 @@ impl Sender {
     async fn lost(&mut self, id: u64) {
         let held = self.holder == Some(id);
         self.drop_peer(id, None).await;
+        if let Some(count) = self.finished.filter(|_| held) {
+            self.emit(Event::Saved { count });
+            self.over = true;
+            return;
+        }
         if held {
             self.emit(if !self.approved {
                 Event::RecipientLeft
@@ -932,7 +945,10 @@ impl Sender {
                 .with_data_channel_send_buffer_limit(MAX_QUEUED)
                 .with_configuration(configuration)
                 .with_handler(Arc::new(handler))
-                .with_udp_addrs(vec![format!("{}:0", local_ip())])
+                .with_udp_addrs(vec![format!(
+                    "{}:0",
+                    self.options.bind.unwrap_or_else(local_ip)
+                )])
                 .build()
                 .await?,
         );
@@ -1040,6 +1056,12 @@ impl Sender {
                 // (a later step), and waiting for it would never end.
                 let done = held && self.approved;
                 self.drop_peer(id, None).await;
+                if let Some(count) = self.finished.filter(|_| held) {
+                    // Its goodbye can overtake the transfer task's report of the same word.
+                    self.emit(Event::Saved { count });
+                    self.over = true;
+                    return;
+                }
                 if held {
                     self.emit(Event::RecipientLeft);
                 }
@@ -1094,7 +1116,7 @@ impl Sender {
 }
 
 /// From the pair this side's connection selected, never from what the other side claims.
-async fn route_of(pc: &Arc<dyn PeerConnection>) -> Option<Route> {
+pub(crate) async fn route_of(pc: &Arc<dyn PeerConnection>) -> Option<Route> {
     let ice = pc.sctp().await?.transport().ice_transport();
     let pair = ice.get_selected_candidate_pair().await.ok()??;
     Some(
@@ -1118,7 +1140,7 @@ fn is_near(address: &str) -> bool {
 }
 
 /// The address of the interface that would reach the internet. Nothing is sent.
-fn local_ip() -> IpAddr {
+pub(crate) fn local_ip() -> IpAddr {
     UdpSocket::bind("0.0.0.0:0")
         .and_then(|socket| {
             socket.connect("192.0.2.1:9")?;

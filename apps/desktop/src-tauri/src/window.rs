@@ -108,6 +108,25 @@ async fn pick(app: AppHandle, folder: bool) -> Vec<Picked> {
         .unwrap_or_default()
 }
 
+/// Asks where to save, through Windows' own dialog. The page gets a number, not a path.
+#[tauri::command]
+async fn pick_place(app: AppHandle) -> Option<u32> {
+    let chosen = match crate::test_setting("PASSAGE_TEST_PLACE").filter(|path| !path.is_empty()) {
+        Some(path) => Some(PathBuf::from(path)),
+        None => app
+            .dialog()
+            .file()
+            .blocking_pick_folder()
+            .and_then(|path| path.into_path().ok()),
+    }?;
+    let shared = app.state::<Mutex<Shared>>();
+    let mut shared = shared.lock().expect("not poisoned");
+    shared.next += 1;
+    let id = shared.next;
+    shared.picks.insert(id, chosen);
+    Some(id)
+}
+
 /// Connects to the running agent, starting one if there is none.
 async fn open_pipe() -> Result<NamedPipeClient, String> {
     let config = crate::config().map_err(|error| error.to_string())?;
@@ -178,6 +197,13 @@ enum FromPage {
         name: String,
         #[serde(rename = "askFirst")]
         ask_first: bool,
+        #[serde(default)]
+        lan: bool,
+    },
+    /// Save into the folder the person chose in the dialog, by the number it was given.
+    Accept {
+        id: String,
+        place: u32,
     },
     Other(Request),
 }
@@ -190,6 +216,7 @@ fn request(session: Session, request: FromPage) -> Result<(), String> {
             picks,
             name,
             ask_first,
+            lan,
         } => Request::Create {
             paths: picks
                 .iter()
@@ -197,9 +224,16 @@ fn request(session: Session, request: FromPage) -> Result<(), String> {
                 .collect(),
             name,
             ask_first,
+            lan,
+        },
+        FromPage::Accept { id, place } => Request::Accept {
+            id,
+            folder: shared.picks.get(&place).cloned().ok_or("no such place")?,
         },
         // The page never names a path itself.
-        FromPage::Other(Request::Create { .. }) => return Err("not allowed".into()),
+        FromPage::Other(Request::Create { .. } | Request::Accept { .. }) => {
+            return Err("not allowed".into());
+        }
         FromPage::Other(other) => other,
     };
     shared
@@ -233,7 +267,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Shared::default()))
-        .invoke_handler(tauri::generate_handler![pick, connect, request, leave])
+        .invoke_handler(tauri::generate_handler![
+            pick, pick_place, connect, request, leave
+        ])
         .on_window_event(|window, event| match event {
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                 let (app, paths) = (window.app_handle().clone(), paths.clone());
