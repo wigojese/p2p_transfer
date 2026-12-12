@@ -21,12 +21,13 @@ Updated 2026-12-12. Check the code and files before trusting this.
 | 11 Windows app | Approved |
 | 12 Large files and resume | Approved, committed e725013, pushed |
 | 13 Additional transfer modes | Approved 2026-12-12, committed f6f62a2, pushed |
-| 14 Security hardening and QA | Built, awaiting approval (nothing committed) |
+| 14 Security hardening and QA | Approved, committed 8982a8e, pushed |
+| 15 Release preparation | Approved 2026-12-12, committed, pushed |
 | All others | Not started |
 
 **Implementation:** the website transfers files and folders between two browsers (installed Chrome and Edge, one computer): 4 GiB tested into the browser's private storage, 1 GiB into a real folder. The Windows app sends to a browser, keeps going with its window closed, and lists past transfers (debug build, one computer, native 1 GiB). A dropped connection, a quit or a restart ends the transfer. Commands: [../README.md](../README.md). Throwaway experiments in `poc/` (results in [../poc/README.md](../poc/README.md)).
 
-**Next action:** the user reviews the Stage 14 report ([SECURITY_REVIEW.md](SECURITY_REVIEW.md), [SECURITY_LIMITATIONS.md](SECURITY_LIMITATIONS.md)); then commit (and push, if wanted); Stage 15 only after explicit approval.
+**Next action:** all 15 stages are built and approved. What remains before a public release is in [release/RELEASE_CHECKLIST.md](release/RELEASE_CHECKLIST.md): decisions, two-computer tests, signing, hosting, legal review. No further stage is defined.
 
 **Stage 14 result (2026-12-12):** review done, two issues fixed and tested (nearby list limit, direction characters in names), 0 known vulnerabilities in 820 dependency versions (one unmaintained notice for a crate that is not built), 35 hostile file names stay inside the folder, accessibility checks of 39 screens pass, Chrome and WebKit(Playwright, no WebRTC) load the site with the policy enforced. Open: speed (13 to 19 MiB/s large files, about 94 small files a second, cause unknown), Firefox and Safari not tested, no screen-reader pass, nothing across two computers, no outside crypto review.
 

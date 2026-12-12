@@ -14,6 +14,7 @@ export default tseslint.config(
   { languageOptions: { globals: globals.browser } },
   // Test runners: Node code with functions that run inside the browser.
   { files: ['e2e/**'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
+  { files: ['deploy/**'], languageOptions: { globals: globals.node } },
   {
     rules: {
       // File names and other peer-supplied text must never be turned into HTML.

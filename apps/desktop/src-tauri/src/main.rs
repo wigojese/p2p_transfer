@@ -28,6 +28,14 @@ fn test_setting(name: &str) -> Option<String> {
     }
 }
 
+// A release build must know the real website: the links it makes would not work otherwise.
+// Build with PASSAGE_SITE set, for example `PASSAGE_SITE=https://example.org`.
+#[cfg(not(debug_assertions))]
+const _: () = assert!(
+    option_env!("PASSAGE_SITE").is_some(),
+    "set PASSAGE_SITE to the website's address when building a release"
+);
+
 fn config() -> io::Result<agent::Config> {
     let own = test_setting("PASSAGE_DATA");
     let data = match &own {

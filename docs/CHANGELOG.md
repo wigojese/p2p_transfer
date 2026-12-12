@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-12
+- Stage 15: release preparation (nothing deployed, published, signed or bought). New: `deploy/server.mjs` (site plus signaling, headers), `deploy/Dockerfile` (not built), `deploy/.env.example`, `docs/release/` (configuration, hosting, installer/signing/updates, privacy and terms drafts, user guide, release checklist), `e2e/release.mjs`. A release build of the app now fails to compile without `PASSAGE_SITE`.
 - Stage 14: security and quality review. New: `docs/SECURITY_REVIEW.md`, `docs/SECURITY_LIMITATIONS.md`, `e2e/review.mjs` (three engines, accessibility of 39 screens), `e2e/perf.mjs` (speed and memory), `tests/hostile.rs` (35 hostile names created for real). Fixed: nearby list limited to 20, names from the network lose direction-changing characters. Open: speed (13 to 19 MiB/s, about 94 small files a second), Firefox and Safari not tested.
 - Stage 13: the Windows app receives (from a link or a device nearby), sends on one network with no server, and finds nearby devices with mDNS. Browser to Windows app also works. Stage 12 committed locally (e725013), not pushed.
 - Stage 12 approved by the user (committed e725013, pushed): recipient key and proof, reconnect, a page that keeps its place after reload or closed tab, the Windows sender carrying on after being killed (protected state file), test-only fault switches, failure-mode tests, size ladder to 10 GiB. Fixed the signaling server closing a sender's socket after 10 s, and Pause/Cancel falling below the fold.
